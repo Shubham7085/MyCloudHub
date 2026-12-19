@@ -144,7 +144,7 @@ export function UploadManager() {
             strokeDasharray={CIRC} strokeDashoffset={CIRC - (CIRC * pct) / 100} className="transition-all duration-300" />
         </svg>
         {allDone ? (
-          <span className="w-9 h-9 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-lg shadow-emerald-500/40"><Check className="w-5 h-5" strokeWidth={3} /></span>
+          <span className="mi-pop w-9 h-9 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-lg shadow-emerald-500/40"><Check className="w-5 h-5" strokeWidth={3} /></span>
         ) : errors.length && !active.length ? (
           <AlertCircle className="w-6 h-6 text-destructive" />
         ) : (

@@ -153,3 +153,37 @@
 }
 html, body { overflow-x: hidden; max-width: 100%; }
 
+
+/* Micro-interactions: transform/opacity only (GPU-cheap, no quota/network).
+   All of it collapses under prefers-reduced-motion below. */
+@keyframes mi-pop { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.18); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes mi-shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes mi-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+.mi-pop { animation: mi-pop .38s cubic-bezier(.2,1.4,.4,1) both; }
+.mi-rise { animation: mi-rise .28s ease-out both; }
+/* Press feedback for plain buttons/links that lack their own active: class */
+button, a, [role="button"] { -webkit-tap-highlight-color: transparent; }
+:where(button:not(:disabled)) { transition: transform .12s ease, opacity .15s ease, background-color .15s ease, box-shadow .2s ease; }
+:where(button:not(:disabled)):active { transform: scale(.97); }
+/* Card lift on devices that can hover; press dip everywhere */
+.mi-card { transition: transform .18s ease, box-shadow .18s ease; }
+@media (hover: hover) { .mi-card:hover { transform: translateY(-2px); } }
+.mi-card:active { transform: scale(.985); }
+/* Bottom-nav active indicator dot + icon pop */
+.mi-nav { position: relative; transition: color .15s ease, transform .12s ease; }
+.mi-nav:active { transform: scale(.92); }
+.mi-nav .mi-dot { width: 4px; height: 4px; border-radius: 999px; background: currentColor; opacity: 0; transform: scale(.4); transition: opacity .18s ease, transform .18s ease; }
+.mi-nav.mi-active .mi-dot { opacity: 1; transform: scale(1); }
+.mi-nav.mi-active svg { animation: mi-pop .3s ease both; }
+/* Skeleton shimmer sweep (transform only, clipped) */
+.mi-skeleton { position: relative; overflow: hidden; }
+.mi-skeleton::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 20%, rgba(255,255,255,.45) 50%, transparent 80%); animation: mi-shimmer 1.4s ease-in-out infinite; }
+.dark .mi-skeleton::after { background: linear-gradient(100deg, transparent 20%, rgba(255,255,255,.08) 50%, transparent 80%); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important; scroll-behavior: auto !important;
+  }
+  .mi-skeleton::after { display: none; }
+  :where(button:not(:disabled)):active, .mi-card:hover, .mi-card:active, .mi-nav:active { transform: none; }
+}

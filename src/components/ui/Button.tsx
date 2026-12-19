@@ -33,7 +33,7 @@ export const Button = forwardRef<HTMLButtonElement, MotionButtonProps>(
     return (
       <motion.button
         ref={ref}
-        whileTap={{ scale: 0.98 }}
+        whileTap={{ scale: 0.97 }} whileHover={{ y: -1 }} transition={{ type: "spring", stiffness: 500, damping: 30 }}
         className={cn(
           'inline-flex items-center justify-center rounded-xl font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
           variants[variant],

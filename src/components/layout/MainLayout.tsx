@@ -70,8 +70,8 @@ export function MainLayout() {
               { icon: Home, label: 'Home', path: '/' },
               { icon: Folder, label: 'Files', path: '/files' },
             ].map(item => (
-              <NavLink key={item.path} to={item.path} className={({ isActive }) => `flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${isActive ? 'text-blue-600' : 'text-muted-foreground'}`}>
-                <item.icon className="w-6 h-6" />{item.label}
+              <NavLink key={item.path} to={item.path} className={({ isActive }) => `mi-nav flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${isActive ? 'mi-active text-blue-600' : 'text-muted-foreground'}`}>
+                <item.icon className="w-6 h-6" />{item.label}<span className="mi-dot" />
               </NavLink>
             ))}
             <div className="flex flex-col items-center">
@@ -85,8 +85,8 @@ export function MainLayout() {
               { icon: BarChart3, label: 'Analytics', path: '/analytics' },
               { icon: User, label: 'Profile', path: '/profile' },
             ].map(item => (
-              <NavLink key={item.path} to={item.path} className={({ isActive }) => `flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${isActive ? 'text-blue-600' : 'text-muted-foreground'}`}>
-                <item.icon className="w-6 h-6" />{item.label}
+              <NavLink key={item.path} to={item.path} className={({ isActive }) => `mi-nav flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${isActive ? 'mi-active text-blue-600' : 'text-muted-foreground'}`}>
+                <item.icon className="w-6 h-6" />{item.label}<span className="mi-dot" />
               </NavLink>
             ))}
           </div>

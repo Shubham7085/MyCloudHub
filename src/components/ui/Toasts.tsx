@@ -16,7 +16,7 @@ export function Toasts() {
             <motion.div key={t.id} initial={{ opacity: 0, y: 16, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: 0.97 }}
               transition={{ type: 'spring', stiffness: 380, damping: 30 }}
               className="glass-strong pointer-events-auto flex items-start gap-2.5 rounded-2xl px-4 py-3 shadow-2xl w-full">
-              {t.kind === 'success' ? <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+              {t.kind === 'success' ? <CheckCircle2 className="mi-pop w-5 h-5 text-emerald-500 shrink-0" />
                 : t.kind === 'error' ? <AlertTriangle className="w-5 h-5 text-red-500 shrink-0" />
                 : <Info className="w-5 h-5 text-blue-500 shrink-0" />}
               <p className="flex-1 text-sm font-semibold text-foreground leading-snug">{t.text}</p>

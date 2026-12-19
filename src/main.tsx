@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.tsx'
+import { MotionConfig } from 'motion/react'
 import './index.css'
 import { Capacitor } from '@capacitor/core';
 
@@ -18,7 +19,7 @@ if (Capacitor.isNativePlatform()) {
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <MotionConfig reducedMotion="user"><App /></MotionConfig>
   </React.StrictMode>,
 )
 
