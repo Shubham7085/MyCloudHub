@@ -149,8 +149,8 @@ router.get('/google/callback', async (req, res) => {
         .where('user_id', '==', userId)
         .where('provider', '==', 'google')
         .get();
-      if (allDrives.size >= 5) {
-        return res.redirect('/drives?error=' + encodeURIComponent('Maximum of 5 Google Drive accounts reached.'));
+      if (allDrives.size >= 20) {
+        return res.redirect('/drives?error=' + encodeURIComponent('Maximum of 20 Google Drive accounts reached.'));
       }
     }
 

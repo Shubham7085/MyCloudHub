@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
+import { toast, confirmDialog } from '../store/toastStore';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Image as ImageIcon, Video, FileText, Music, FileUp, Copy, Trash2, HardDrive, Inbox } from 'lucide-react';
 import { BackButton } from '../components/ui/BackButton';
@@ -60,16 +61,16 @@ export function CategoryView() {
   };
 
   const handleDelete = async (file: SmartFile) => {
-    if (!window.confirm(`"${file.name}" ko trash me bheju?\nYe Drive ke trash se wapas la sakte ho.`)) return;
+    if (!(await confirmDialog(`"${file.name}" ko trash me bheju?`, 'Ye Drive ke trash se wapas la sakte ho.', 'Trash'))) return;
     setDeletingId(`${file.driveId}-${file.id}`);
     try {
       if (await trashFile(file)) {
         setAllFiles(prev => prev.filter(f => !(f.id === file.id && f.driveId === file.driveId)));
       } else {
-        alert('Delete nahi ho paya, dobara try karo.');
+        toast('Delete nahi ho paya, dobara try karo.', 'error');
       }
     } catch {
-      alert('Delete nahi ho paya, dobara try karo.');
+      toast('Delete nahi ho paya, dobara try karo.', 'error');
     } finally {
       setDeletingId(null);
     }

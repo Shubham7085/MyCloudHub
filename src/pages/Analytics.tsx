@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { toast, confirmDialog } from '../store/toastStore';
 import { BackButton } from '../components/ui/BackButton';
 import { fetchAllDriveFiles, findDuplicateGroups, trashFile, DuplicateGroup, SmartFile } from '../lib/smartFiles';
 import { useDriveStore } from '../store/driveStore';
@@ -33,7 +34,7 @@ export function Analytics() {
   useEffect(() => { scanForDuplicates(); }, [scanForDuplicates]);
 
   const handleDelete = async (file: SmartFile) => {
-    if (!window.confirm(`"${file.name}" ko trash me bheju?\nYe Drive ke trash se wapas la sakte ho.`)) return;
+    if (!(await confirmDialog(`"${file.name}" ko trash me bheju?`, 'Ye Drive ke trash se wapas la sakte ho.', 'Trash'))) return;
     setDeletingId(`${file.driveId}-${file.id}`);
     try {
       if (await trashFile(file)) {
@@ -41,8 +42,8 @@ export function Analytics() {
           .map(g => ({ ...g, files: g.files.filter(f => !(f.id === file.id && f.driveId === file.driveId)) }))
           .filter(g => g.files.length > 1)
           .map(g => ({ ...g, wasted: g.size * (g.files.length - 1) })));
-      } else alert('Delete nahi ho paya, dobara try karo.');
-    } catch { alert('Delete nahi ho paya, dobara try karo.'); }
+      } else toast('Delete nahi ho paya, dobara try karo.', 'error');
+    } catch { toast('Delete nahi ho paya, dobara try karo.', 'error'); }
     finally { setDeletingId(null); }
   };
 

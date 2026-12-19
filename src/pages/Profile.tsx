@@ -1,4 +1,5 @@
 import { useForm } from 'react-hook-form';
+import { toast } from '../store/toastStore';
 import { BackButton } from '../components/ui/BackButton';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -78,7 +79,7 @@ export function Profile() {
       setIsSaved(true);
       setTimeout(() => setIsSaved(false), 3000);
     } catch {
-      alert('Failed to update profile');
+      toast('Failed to update profile', 'error');
     }
   };
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { toast, confirmDialog } from '../store/toastStore';
 import { useSearchParams } from 'react-router-dom';
 import { useDriveStore } from '../store/driveStore';
 import { Button } from '../components/ui/Button';
@@ -131,9 +132,10 @@ export function ConnectedDrives() {
                     variant="ghost"
                     size="icon"
                     className="text-red-500 hover:text-red-600 hover:bg-red-50"
-                    onClick={() => {
-                      if (confirm('Are you sure you want to disconnect this drive?')) {
+                    onClick={async () => {
+                      if (await confirmDialog('Disconnect this drive?', 'Files Drive me safe rahenge, sirf MyCloudHub se hat jayega.', 'Disconnect')) {
                         disconnectDrive(drive.id);
+                        toast('Drive disconnected.', 'success');
                       }
                     }}
                   >

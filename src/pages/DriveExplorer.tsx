@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { promptDialog } from '../store/toastStore';
 import { usePrefsStore } from '../store/prefsStore';
 import { useParams, useLocation, Link, useNavigate } from 'react-router-dom';
 import { BackButton } from '../components/ui/BackButton';
@@ -330,8 +331,8 @@ export function DriveExplorer() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" className="gap-2" onClick={() => {
-              const name = prompt('Enter folder name:');
+            <Button size="sm" variant="outline" className="gap-2" onClick={async () => {
+              const name = await promptDialog('New folder', 'Folder name');
               if (name) {
                 fetch(`/api/drives/${driveId}/folders`, {
                   method: 'POST',

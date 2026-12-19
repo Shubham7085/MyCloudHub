@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, useEffect, useCallback } from 'react';
+import { toast, promptDialog } from '../store/toastStore';
 import { RecentFileItem } from '../components/dashboard/RecentFileItem';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
 import { Button } from '../components/ui/Button';
@@ -66,21 +67,21 @@ export function Dashboard() {
   useEffect(() => { loadRootFolders(); }, [loadRootFolders]);
 
   const handleConnectDrive = () => {
-    if (drives.length >= 5) { alert('Maximum of 5 accounts reached.'); return; }
+    if (drives.length >= 20) { toast('Maximum of 20 accounts reached.', 'error'); return; }
     window.location.href = '/api/drives/google/connect';
   };
   const requireADrive = () => {
-    if (drives.length === 0) { alert('Connect a drive first to do this.'); return null; }
+    if (drives.length === 0) { toast('Connect a drive first to do this.'); return null; }
     // Upload/new folder go to the drive with the most free space.
     return [...drives].sort((a, b) => ((b.total_space || 0) - (b.used_space || 0)) - ((a.total_space || 0) - (a.used_space || 0)))[0].id;
   };
-  const handleNewFolder = () => {
+  const handleNewFolder = async () => {
     const driveId = requireADrive(); if (!driveId) return;
-    const name = prompt('Enter folder name:'); if (!name) return;
+    const name = await promptDialog('New folder', 'Folder name'); if (!name) return;
     fetch(`/api/drives/${driveId}/folders`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, parentId: 'root' }), credentials: 'include' })
       .then(res => res.json())
-      .then(data => { if (data.success) navigate(`/drives/${driveId}`); else alert(data.error || 'Failed to create folder.'); })
-      .catch(() => alert('Failed to create folder.'));
+      .then(data => { if (data.success) navigate(`/drives/${driveId}`); else toast(data.error || 'Failed to create folder.', 'error'); })
+      .catch(() => toast('Failed to create folder.', 'error'));
   };
   const handleUploadClick = () => { if (requireADrive()) fileInputRef.current?.click(); };
   const handleFilesSelected = (e: import('react').ChangeEvent<HTMLInputElement>) => {
@@ -97,7 +98,7 @@ export function Dashboard() {
   // so the opened view must list that same cross-drive set — not one
   // drive's root folder (which was usually the empty 5 TB drive).
   const handleCategoryClick = (categoryType: SmartCategoryKey) => {
-    if (drives.length === 0) { alert('Connect a drive first to do this.'); return; }
+    if (drives.length === 0) { toast('Connect a drive first to do this.'); return; }
     navigate(`/category/${categoryType}`);
   };
 

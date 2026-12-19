@@ -8,6 +8,7 @@ import { Button } from '../ui/Button';
 import { useDriveStore } from '../../store/driveStore';
 import { useUploadStore } from '../../store/uploadStore';
 import { usePrefsStore } from '../../store/prefsStore';
+import { Toasts } from '../ui/Toasts';
 
 export function MainLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -86,6 +87,7 @@ export function MainLayout() {
             </motion.div>
           </AnimatePresence>
         </main>
+        <Toasts />
         
         {/* Mobile bottom navigation — mockup layout, center + uploads */}
         <input ref={fabFileInputRef} type="file" multiple className="hidden" onChange={handleFabFilesSelected} />
