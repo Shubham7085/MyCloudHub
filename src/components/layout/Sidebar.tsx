@@ -11,6 +11,8 @@ import {
   Lock
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { useIsViewer } from '../../store/authStore';
+import { Image as ImageIcon, Video } from 'lucide-react';
 import { Logo } from '../ui/Logo';
 import { motion } from 'motion/react';
 
@@ -20,7 +22,8 @@ interface SidebarProps {
 }
 
 export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
-  const navItems = [
+  const viewer = useIsViewer();
+  const allNavItems = [
     { icon: Home, label: 'Dashboard', path: '/' },
     { icon: Folder, label: 'All Files', path: '/files' },
     { icon: Clock, label: 'Recent', path: '/recent' },
@@ -30,6 +33,14 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
     { icon: Trash2, label: 'Trash', path: '/trash' },
     { icon: Lock, label: 'Private Vault', path: '/vault' },
   ];
+  // Viewers only get photo/video browsing — no drives, analytics, trash or vault.
+  const navItems = viewer ? [
+    { icon: Home, label: 'Dashboard', path: '/' },
+    { icon: ImageIcon, label: 'Photos', path: '/category/images' },
+    { icon: Video, label: 'Videos', path: '/category/videos' },
+    { icon: Clock, label: 'Recent', path: '/recent' },
+    { icon: Folder, label: 'All Files', path: '/files' },
+  ] : allNavItems;
 
   return (
     <>
@@ -60,7 +71,7 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
             <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Main</h3>
           </div>
           
-          {navItems.slice(0, 6).map((item) => (
+          {(viewer ? navItems : navItems.slice(0, 6)).map((item) => (
             <NavLink
               key={item.path}
               to={item.path}
@@ -95,7 +106,7 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
             <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Settings</h3>
           </div>
 
-          {[navItems[6], navItems[7], { icon: Settings, label: 'Settings', path: '/settings' }].map((item) => (
+          {(viewer ? [{ icon: Settings, label: 'Account', path: '/profile' }] : [navItems[6], navItems[7], { icon: Settings, label: 'Settings', path: '/settings' }]).map((item) => (
             <NavLink
               key={item.path}
               to={item.path}

@@ -47,14 +47,16 @@ import { Cloud } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 function AppContent() {
-  const { checkAuth, isLoading } = useAuthStore();
+  const { checkAuth, isLoading, user } = useAuthStore();
+  const viewer = user?.role === 'viewer';
   
   useEffect(() => {
     checkAuth();
   }, [checkAuth]);
 
   // Auto photo backup: periodic scan while the app is open.
-  useEffect(() => startAutoBackupRunner(), []);
+  // Auto backup uploads files — never run it for read-only viewers.
+  useEffect(() => { if (!viewer) return startAutoBackupRunner(); }, [viewer]);
 
   if (isLoading && !['/privacy','/terms','/about'].includes(window.location.pathname) && !window.location.pathname.startsWith('/s/')) {
     return (
@@ -91,20 +93,20 @@ function AppContent() {
             
             <Route path="/files" element={<CrossDriveView mode="all" />} />
             <Route path="/recent" element={<CrossDriveView mode="recent" />} />
-            <Route path="/starred" element={<CrossDriveView mode="starred" />} />
-            <Route path="/shared" element={<CrossDriveView mode="shared" />} />
-            <Route path="/drives" element={<ConnectedDrives />} />
-            <Route path="/analytics" element={<Analytics />} />
+            <Route path="/starred" element={viewer ? <Navigate to="/" replace /> : <CrossDriveView mode="starred" />} />
+            <Route path="/shared" element={viewer ? <Navigate to="/" replace /> : <CrossDriveView mode="shared" />} />
+            <Route path="/drives" element={viewer ? <Navigate to="/" replace /> : <ConnectedDrives />} />
+            <Route path="/analytics" element={viewer ? <Navigate to="/" replace /> : <Analytics />} />
             <Route path="/category/:type" element={<CategoryView />} />
-            <Route path="/trash" element={<CrossDriveView mode="trash" />} />
-            <Route path="/vault" element={<Vault />} />
+            <Route path="/trash" element={viewer ? <Navigate to="/" replace /> : <CrossDriveView mode="trash" />} />
+            <Route path="/vault" element={viewer ? <Navigate to="/" replace /> : <Vault />} />
             <Route path="/settings" element={<Navigate to="/profile" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Route>
       </Routes>
       </Suspense></ErrorBoundary>
-      <UploadManager />
+      {!viewer && <UploadManager />}
     <InstallPrompt /></BrowserRouter>
   );
 }

@@ -6,7 +6,8 @@ import { db } from './db.js';
 import { requireAuth, verifySession, AuthRequest } from './authMiddleware.js';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
-import { APP_URL, JWT_SECRET, encryptToken, decryptToken, encryptionEnabled, sha256, validDriveId, contentDisposition, rateLimit } from './security.js';
+import { APP_URL, JWT_SECRET, encryptToken, decryptToken, encryptionEnabled, sha256, validDriveId, contentDisposition, rateLimit, normalizeEmail, validEmail } from './security.js';
+import { getAccess, isViewer, canReadDrive, readableOwnerIds, isMediaMime, isFolderMime, assignmentId, invalidateAccessCache } from './roles.js';
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25*1024*1024, files: 1 } });
@@ -207,6 +208,48 @@ async function fetchCompatVideo(oauth2Client: any, driveId: string, fileId: stri
   return null;
 }
 
+
+// ---- RBAC: viewer role is read-only, enforced here on the server ----
+// A viewer may only list/search/stream the assigning owner's photos and
+// videos. Upload, delete, share, download, backup (upload session),
+// vault, drive connect/disconnect, AI analyze and every other write are
+// rejected with 403 before any handler runs, whatever the client sends.
+const VIEWER_ALLOWED: RegExp[] = [
+  /^\/$/, /^\/roles$/, /^\/all\/(recent|all)$/, /^\/search\/all$/,
+  /^\/ai\/(status|index|indexed)$/,
+  /^\/[^/]+\/files$/, /^\/[^/]+\/files\/[^/]+\/(stream|thumbnail)$/,
+];
+router.use(async (req: AuthRequest, res, next) => {
+  if (req.path.startsWith('/share/') || req.path === '/google/callback') return next();
+  const session = await verifySession(req);
+  if (!session) return next(); // requireAuth on the route replies 401
+  req.user = { id: session.id, email: session.user.email, name: session.user.name };
+  req.access = await getAccess(session.id, session.user.email);
+  if (!isViewer(req.access)) return next();
+  if ((req.method === 'GET' || req.method === 'HEAD') && VIEWER_ALLOWED.some(rx => rx.test(req.path))) return next();
+  return res.status(403).json({ error: 'Viewer access is read-only. You can only view photos and videos.', code: 'VIEWER_READ_ONLY' });
+});
+
+// Drives readable by this account (own drives, or the assigning owners').
+async function readableDrives(req: AuthRequest) {
+  const ownerIds = readableOwnerIds(req.access, req.user!.id);
+  const docs: any[] = [];
+  for (let i = 0; i < ownerIds.length; i += 30) {
+    const chunk = ownerIds.slice(i, i + 30);
+    const snap = chunk.length === 1
+      ? await db.collection('drives').where('user_id', '==', chunk[0]).where('provider', '==', 'google').get()
+      : await db.collection('drives').where('user_id', 'in', chunk).where('provider', '==', 'google').get();
+    docs.push(...snap.docs);
+  }
+  return docs;
+}
+// Strip links that would let a viewer open/download outside MyCloudHub.
+const stripForViewer = (req: AuthRequest, f: any) => {
+  if (!isViewer(req.access)) return f;
+  const { webViewLink, webContentLink, thumbnailLink, owners, ...rest } = f || {};
+  return rest;
+};
+
 // 1. Initiate OAuth
 router.get('/google/connect', requireAuth, async (req: AuthRequest, res) => {
   try {
@@ -340,11 +383,50 @@ router.get('/google/callback', async (req, res) => {
   }
 });
 
+
+// ---- Viewer role management (owner assigns by email) ----
+router.get('/roles', requireAuth, async (req: AuthRequest, res) => {
+  if (isViewer(req.access)) return res.json({ role: 'viewer', owners: req.access!.owners, viewers: [] });
+  const snap = await db.collection('roleAssignments').where('owner_id', '==', req.user!.id).where('role', '==', 'viewer').get();
+  const viewers = snap.docs.map(d => { const r: any = d.data(); return { email: r.viewer_email, role: 'viewer', createdAt: r.created_at }; })
+    .sort((a, b) => String(a.email).localeCompare(String(b.email)));
+  res.json({ role: 'owner', owners: [], viewers });
+});
+router.post('/roles', requireAuth, rateLimit({ windowMs: 3600000, max: 60 }), async (req: AuthRequest, res) => {
+  // Viewers never reach here: the guard above rejects their writes.
+  const email = normalizeEmail(req.body?.email);
+  if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  if (email === normalizeEmail(req.user!.email)) return res.status(400).json({ error: 'You already have full access to your own library.' });
+  if (req.body?.role && req.body.role !== 'viewer') return res.status(400).json({ error: 'Only the viewer role is supported.' });
+  const existing = await db.collection('roleAssignments').where('owner_id', '==', req.user!.id).get();
+  const ref = db.collection('roleAssignments').doc(assignmentId(req.user!.id, email));
+  const already = (await ref.get()).exists;
+  if (!already && existing.size >= 50) return res.status(400).json({ error: 'Viewer limit reached (50). Remove a viewer first.' });
+  await ref.set({
+    owner_id: req.user!.id, owner_email: normalizeEmail(req.user!.email), owner_name: req.user!.name || '',
+    viewer_email: email, role: 'viewer', created_at: new Date().toISOString(),
+  }, { merge: true });
+  invalidateAccessCache(email);
+  const acct = await db.collection('users').where('email', '==', email).get();
+  res.json({ success: true, viewer: { email, role: 'viewer' }, accountExists: !acct.empty,
+    message: acct.empty ? 'Viewer added. They must sign up with this email, then they can only view your photos and videos.' : 'Viewer added. They can now only view your photos and videos.' });
+});
+router.delete('/roles/:email', requireAuth, async (req: AuthRequest, res) => {
+  const email = normalizeEmail(decodeURIComponent(req.params.email || ''));
+  if (!validEmail(email)) return res.status(400).json({ error: 'Invalid email.' });
+  await db.collection('roleAssignments').doc(assignmentId(req.user!.id, email)).delete();
+  invalidateAccessCache(email);
+  res.json({ success: true });
+});
+
 // 3. Get User Drives
 router.get('/', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const drivesSnapshot = await db.collection('drives').where('user_id', '==', req.user!.id).get();
-    const sanitizedDrives = drivesSnapshot.docs.map(doc => sanitizeDrive(doc.data(), doc.id));
+    const docs = await readableDrives(req);
+    const sanitizedDrives = docs.map(doc => {
+      const d = sanitizeDrive(doc.data(), doc.id);
+      return isViewer(req.access) ? { ...d, email: '', readOnly: true } : d;
+    });
     res.json({ drives: sanitizedDrives });
   } catch (error) {
     console.error('Error fetching drives:', error);
@@ -378,10 +460,14 @@ const validVaultToken = (userId: string, token: unknown) => {
 const vaultTokenOf = (req: express.Request) => (req.headers['x-vault-token'] as string) || String(req.query.vt || '');
 // Returns true when access may proceed. Sends 423 when the file is vaulted
 // and the request carries no valid unlock token.
+async function hiddenVaultSet(req: AuthRequest): Promise<Set<string>> {
+  const sets = await Promise.all(readableOwnerIds(req.access, req.user!.id).map(id => vaultSet(id)));
+  return new Set(sets.flatMap(x => [...x]));
+}
 async function vaultGuard(req: AuthRequest, res: express.Response, driveId: string, fileId: string): Promise<boolean> {
-  const set = await vaultSet(req.user!.id);
+  const set = await hiddenVaultSet(req);
   if (!set.has(vaultKey(driveId, fileId))) return true;
-  if (validVaultToken(req.user!.id, vaultTokenOf(req))) return true;
+  if (!isViewer(req.access) && validVaultToken(req.user!.id, vaultTokenOf(req))) return true;
   res.status(423).json({ error: 'This item is in your Private Vault. Unlock the vault to open it.', code: 'VAULT_LOCKED' });
   return false;
 }
@@ -511,6 +597,11 @@ async function aiEnabledFor(userId: string): Promise<boolean> {
   try { const u = await db.collection('users').doc(userId).get(); return u.exists && u.data()?.preferences?.aiEnabled === true; } catch { return false; }
 }
 router.get('/ai/status', requireAuth, async (req: AuthRequest, res) => {
+  if (isViewer(req.access)) {
+    const reset = new Date(); reset.setUTCMinutes(0, 0, 0); reset.setUTCHours(reset.getUTCHours() + 1);
+    return res.json({ configured: !!geminiKey(), enabled: true, model: geminiModel(),
+      usage: { usedHour: 0, limitHour: 60, remainingHour: 60, usedToday: 0, totalTagged: 0, resetAt: reset.toISOString() } });
+  }
   const now = new Date();
   const hourKey = now.toISOString().slice(0, 13), dayKey = now.toISOString().slice(0, 10);
   let usedHour = 0, usedToday = 0, totalTagged = 0;
@@ -528,14 +619,17 @@ router.get('/ai/status', requireAuth, async (req: AuthRequest, res) => {
 });
 router.get('/ai/index', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const idx = await db.collection('aiFileIndex').where('user_id', '==', req.user!.id).get();
-    res.json({ items: idx.docs.map(d => { const x: any = d.data(); return { driveId: x.driveId, fileId: x.fileId, name: x.name, tags: x.tags || [], caption: x.caption || '' }; }) });
+    const ownerIds = readableOwnerIds(req.access, req.user!.id);
+    const snaps = await Promise.all(ownerIds.map(id => db.collection('aiFileIndex').where('user_id', '==', id).get()));
+    const items = snaps.flatMap(snap => snap.docs.map(d => { const x: any = d.data(); return { driveId: x.driveId, fileId: x.fileId, name: x.name, tags: x.tags || [], caption: x.caption || '' }; }));
+    res.json({ items });
   } catch { res.json({ items: [] }); }
 });
 router.get('/ai/indexed', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const idx = await db.collection('aiFileIndex').where('user_id', '==', req.user!.id).get();
-    res.json({ indexed: idx.docs.map(d => { const x: any = d.data(); return `${x.driveId}_${x.fileId}`; }) });
+    const ownerIds = readableOwnerIds(req.access, req.user!.id);
+    const snaps = await Promise.all(ownerIds.map(id => db.collection('aiFileIndex').where('user_id', '==', id).get()));
+    res.json({ indexed: snaps.flatMap(snap => snap.docs.map(d => { const x: any = d.data(); return `${x.driveId}_${x.fileId}`; })) });
   } catch { res.json({ indexed: [] }); }
 });
 router.post('/ai/analyze', requireAuth, rateLimit({ windowMs: 3600000, max: 60 }), async (req: AuthRequest, res) => {
@@ -596,23 +690,24 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
   const query = req.query.q as string;
   if (!query) return res.json({ results: [] });
 
-  const drivesSnapshot = await db.collection('drives').where('user_id', '==', req.user!.id).where('provider', '==', 'google').get();
+  const driveDocs = await readableDrives(req);
+  const viewer = isViewer(req.access);
 
   let allResults: any[] = [];
   // AI index matches: tags / caption / OCR text (only files the user analyzed)
   try {
     const words = String(query).toLowerCase().split(/\s+/).filter(w => w.length > 1);
-    const idx = await db.collection('aiFileIndex').where('user_id', '==', req.user!.id).get();
-    for (const doc of idx.docs) {
+    const idxSnaps = await Promise.all(readableOwnerIds(req.access, req.user!.id).map(id => db.collection('aiFileIndex').where('user_id', '==', id).get()));
+    for (const doc of idxSnaps.flatMap(x => x.docs)) {
       const d: any = doc.data();
       const hay = `${d.name} ${(d.tags || []).join(' ')} ${d.caption || ''} ${d.ocrText || ''}`.toLowerCase();
       if (words.length && words.every(w => hay.includes(w)))
-        allResults.push({ id: d.fileId, name: d.name, mimeType: d.mimeType, driveId: d.driveId, driveName: d.driveName, aiTags: d.tags, aiCaption: d.caption, webViewLink: `https://drive.google.com/file/d/${d.fileId}/view` });
+        if (!viewer || isMediaMime(d.mimeType)) allResults.push(stripForViewer(req, { id: d.fileId, name: d.name, mimeType: d.mimeType, driveId: d.driveId, driveName: d.driveName, aiTags: d.tags, aiCaption: d.caption, webViewLink: `https://drive.google.com/file/d/${d.fileId}/view` }));
     }
   } catch (err) { console.error('AI index search failed', err); }
 
   let hasMore = false;
-  for (const doc of drivesSnapshot.docs) {
+  for (const doc of driveDocs) {
     const driveRecord = doc.data();
 
     try {
@@ -622,13 +717,13 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
 
       const pageSize = Math.min(50, Math.max(10, parseInt(String(req.query.limit||'25'),10)||25));
       const response = await drive.files.list({
-        q: `name contains '${String(query).slice(0,200).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}' and trashed = false`,
+        q: `name contains '${String(query).slice(0,200).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}' and trashed = false${viewer ? " and (mimeType contains 'image/' or mimeType contains 'video/')" : ''}`,
         fields: 'files(id, name, mimeType, size, modifiedTime, webViewLink)',
         pageSize
       });
       if ((response.data.files || []).length >= pageSize) hasMore = true;
 
-      const files = (response.data.files || []).filter(f => !allResults.some(r => r.id === f.id)).map(f => ({ ...f, driveName: driveRecord.name, driveId: driveRecord.id || doc.id }));
+      const files = (response.data.files || []).filter(f => !allResults.some(r => r.id === f.id) && (!viewer || isMediaMime(f.mimeType))).map(f => stripForViewer(req, { ...f, driveName: driveRecord.name, driveId: driveRecord.id || doc.id }));
       allResults = [...allResults, ...files];
     } catch (err) {
       console.error(`Search failed for drive ${driveRecord.id}`, err);
@@ -636,8 +731,8 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
     }
   }
 
-  if (!validVaultToken(req.user!.id, vaultTokenOf(req))) {
-    const hidden = await vaultSet(req.user!.id);
+  if (viewer || !validVaultToken(req.user!.id, vaultTokenOf(req))) {
+    const hidden = await hiddenVaultSet(req);
     allResults = allResults.filter(r => !hidden.has(vaultKey(r.driveId, r.id)));
   }
   res.json({ results: allResults, total: allResults.length, hasMore });
@@ -650,7 +745,8 @@ const allModeCache = new Map<string, { at: number; files: any[] }>();
 // 6. Cross-drive queries
 router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
   const { mode } = req.params;
-  const cacheKey = `${req.user!.id}:${mode}`;
+  const viewer = isViewer(req.access);
+  const cacheKey = `${req.user!.id}:${req.access?.role || 'owner'}:${(req.access?.ownerIds || []).join(',')}:${mode}`;
   const limit = Math.min(20000, Math.max(0, parseInt(String(req.query.limit || '0'), 10) || 0));
   if (req.query.fresh !== '1') {
     const hit = allModeCache.get(cacheKey);
@@ -659,11 +755,10 @@ router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
       return res.json({ files: limit ? hit.files.slice(0, limit) : hit.files, cached: true });
     }
   }
-  const drivesSnapshot = await db.collection('drives').where('user_id', '==', req.user!.id).where('provider', '==', 'google').get();
-
+  const driveDocs = await readableDrives(req);
 
   try {
-    const promises = drivesSnapshot.docs.map(async (doc) => {
+    const promises = driveDocs.map(async (doc) => {
       const driveRecord = doc.data();
       try {
         const oauth2Client = getDriveAuth(req, doc, driveRecord);
@@ -696,6 +791,7 @@ router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
             return [];
         }
 
+        if (viewer) q += " and (mimeType contains 'image/' or mimeType contains 'video/')";
         // Load ALL files (paginated) so duplicates/categories are complete
         // and deleted copies cannot "reappear" as the next page surfaces.
         const out: any[] = [];
@@ -709,7 +805,7 @@ router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
           out.push(...(response.data.files || []));
           pageToken = response.data.nextPageToken || undefined;
         } while (pageToken && out.length < 20000);
-        return out.map(f => ({ ...f, driveName: driveRecord.name, driveId: driveRecord.id || doc.id }));
+        return out.filter(f => !viewer || isMediaMime(f.mimeType)).map(f => stripForViewer(req, { ...f, driveName: driveRecord.name, driveId: driveRecord.id || doc.id }));
       } catch (err) {
         console.error(`Query failed for drive ${driveRecord.id}`, err);
         if (isInvalidGrant(err)) await doc.ref.update({ status: 'error' }).catch(() => {});
@@ -720,8 +816,8 @@ router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
     const resultsArray = await Promise.all(promises);
     let allFiles = resultsArray.flat();
 
-    if (!validVaultToken(req.user!.id, vaultTokenOf(req))) {
-      const hidden = await vaultSet(req.user!.id);
+    if (viewer || !validVaultToken(req.user!.id, vaultTokenOf(req))) {
+      const hidden = await hiddenVaultSet(req);
       if (hidden.size) allFiles = allFiles.filter(f => !hidden.has(vaultKey(f.driveId, f.id)));
     }
     allFiles.sort((a, b) => new Date(b.modifiedTime).getTime() - new Date(a.modifiedTime).getTime());
@@ -1035,7 +1131,7 @@ router.get('/:id/files/:fileId/stream', requireAuth, async (req: AuthRequest, re
   const driveDoc = await db.collection('drives').doc(req.params.id).get();
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
-  if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
+  if (!canReadDrive(req.access, req.user!.id, driveRecord.user_id)) return res.status(404).json({ error: 'Drive not found' });
   const abort = new AbortController();
   res.once('close', () => abort.abort());
   try {
@@ -1046,6 +1142,7 @@ router.get('/:id/files/:fileId/stream', requireAuth, async (req: AuthRequest, re
       return res.status(400).json({ error: 'Cannot stream Google Workspace documents.' });
     }
     const mime = file.data.mimeType || 'application/octet-stream';
+    if (isViewer(req.access) && !isMediaMime(mime)) return res.status(403).json({ error: 'Viewer access is read-only. You can only view photos and videos.', code: 'VIEWER_READ_ONLY' });
     const size = Number(file.data.size || 0);
     const safeInline = (/^(image\/(?!svg\+xml)|video\/|audio\/)/.test(mime) || mime === 'application/pdf');
     const parsed = parseByteRange(req.headers.range, size);
@@ -1084,11 +1181,12 @@ router.get('/:id/files/:fileId/thumbnail', requireAuth, async (req: AuthRequest,
   const driveDoc = await db.collection('drives').doc(req.params.id).get();
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
-  if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
+  if (!canReadDrive(req.access, req.user!.id, driveRecord.user_id)) return res.status(404).json({ error: 'Drive not found' });
   try {
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
     const drive = google.drive({ version: 'v3', auth: oauth2Client });
     const file = await drive.files.get({ fileId: req.params.fileId, fields: 'thumbnailLink,mimeType,modifiedTime,size' });
+    if (isViewer(req.access) && !isMediaMime(file.data.mimeType)) return res.status(403).json({ error: 'Viewer access is read-only. You can only view photos and videos.', code: 'VIEWER_READ_ONLY' });
     const link = file.data.thumbnailLink;
     if (!link) return res.status(404).json({ error: 'No thumbnail available' });
     const size = Math.min(2048, Math.max(64, parseInt(String(req.query.size || '400'), 10) || 400));
@@ -1428,7 +1526,7 @@ router.get('/:id/files', requireAuth, async (req: AuthRequest, res) => {
   const driveDoc = await db.collection('drives').doc(req.params.id).get();
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
-  if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
+  if (!canReadDrive(req.access, req.user!.id, driveRecord.user_id)) return res.status(404).json({ error: 'Drive not found' });
 
   const folderId = validDriveId(req.query.folderId || 'root') ? String(req.query.folderId || 'root') : 'root';
   if (folderId !== 'root' && !(await vaultGuard(req, res, req.params.id, folderId))) return;
@@ -1446,6 +1544,7 @@ router.get('/:id/files', requireAuth, async (req: AuthRequest, res) => {
     const drive = google.drive({ version: 'v3', auth: oauth2Client });
 
     let q = `'${folderId}' in parents and trashed = false`;
+    if (isViewer(req.access)) q += " and (mimeType contains 'image/' or mimeType contains 'video/' or mimeType = 'application/vnd.google-apps.folder')";
     if (filter === 'images') q += ` and mimeType contains 'image/'`;
     else if (filter === 'videos') q += ` and mimeType contains 'video/'`;
     else if (filter === 'documents') q += ` and (mimeType contains 'application/vnd.google-apps.document' or mimeType contains 'application/pdf' or mimeType contains 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')`;
@@ -1467,12 +1566,13 @@ router.get('/:id/files', requireAuth, async (req: AuthRequest, res) => {
       fields: 'nextPageToken, files(id, name, mimeType, size, modifiedTime, iconLink, thumbnailLink, owners, parents, webViewLink, webContentLink)'
     });
 
-    if (driveRecord.status === 'error') await driveDoc.ref.update({ status: 'healthy' });
+    if (!isViewer(req.access) && driveRecord.status === 'error') await driveDoc.ref.update({ status: 'healthy' });
     let listedFiles = response.data.files || [];
-    if (!validVaultToken(req.user!.id, vaultTokenOf(req))) {
-      const hidden = await vaultSet(req.user!.id);
+    if (isViewer(req.access) || !validVaultToken(req.user!.id, vaultTokenOf(req))) {
+      const hidden = await hiddenVaultSet(req);
       if (hidden.size) listedFiles = listedFiles.filter(f => !hidden.has(vaultKey(req.params.id, f.id!)));
     }
+    if (isViewer(req.access)) listedFiles = listedFiles.filter(f => isMediaMime(f.mimeType) || isFolderMime(f.mimeType)).map(f => stripForViewer(req, f));
     res.json({
       files: listedFiles,
       nextPageToken: response.data.nextPageToken

@@ -12,7 +12,7 @@ function resetSessionStores() {
   useNotificationStore.getState().clear();
   useUploadStore.getState().resetUploads();
   usePrefsStore.getState().resetPrefs();
-  try { localStorage.removeItem('mch-recent-searches'); } catch { /* ignore */ }
+  try { localStorage.removeItem('mch-recent-searches'); localStorage.removeItem('mch-dashboard-cache'); } catch { /* ignore */ }
 }
 function loadPrefsFor(user: User | null) {
   if (user?.preferences) usePrefsStore.getState().applyServerPrefs(user.preferences);
@@ -28,6 +28,8 @@ export interface User {
   timezone?: string;
   language?: string;
   preferences?: any;
+  role?: 'owner' | 'viewer';
+  viewerOf?: { name: string; email: string }[];
 }
 
 interface AuthState {
@@ -39,6 +41,9 @@ interface AuthState {
   checkAuth: () => Promise<void>;
   logout: () => Promise<void>;
 }
+
+/** True when the signed-in account has the read-only viewer role. */
+export const useIsViewer = () => useAuthStore(s => s.user?.role === 'viewer');
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,

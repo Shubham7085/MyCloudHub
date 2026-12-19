@@ -14,6 +14,8 @@ import { Avatar } from '../components/ui/Avatar';
 import { AvatarCropModal } from '../components/profile/AvatarCropModal';
 import { BulkAiAnalyze } from '../components/dashboard/BulkAiAnalyze';
 import { AutoBackupCard } from '../components/dashboard/AutoBackupCard';
+import { ViewerAccessCard } from '../components/profile/ViewerAccessCard';
+import { Eye } from 'lucide-react';
 import { LogOut, User, Mail, Globe, Palette, Camera, HardDrive, ShieldCheck, Bell, Trash2, LayoutGrid, UploadCloud, ChevronRight, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -142,6 +144,37 @@ export function Profile() {
     toast('Notifications are on. You will see live progress and completion notifications for uploads and downloads.', 'success');
     setTimeout(() => void notifySystem('MyCloudHub', 'Notifications are on.'), 50);
   };
+
+  // Viewers get a read-only account page: no settings, backup or drive controls.
+  if (user?.role === 'viewer') {
+    return (
+      <div className="max-w-2xl mx-auto space-y-6 pb-8">
+        <BackButton />
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Your account</h1>
+          <p className="text-muted-foreground text-sm mt-1 font-medium">Read-only viewer access.</p>
+        </div>
+        <div className="glass rounded-3xl p-6 sm:p-8 shadow-sm text-center">
+          <Avatar src={user?.avatar || `https://api.dicebear.com/7.x/notionists/svg?seed=${user?.name}&backgroundColor=transparent`}
+            fallback={user?.name?.charAt(0) || 'U'} size="lg" className="w-24 h-24 mx-auto ring-4 ring-muted shadow-sm" />
+          <h3 className="font-bold text-foreground text-lg tracking-tight mt-4">{user?.name}</h3>
+          <p className="text-sm font-medium text-muted-foreground break-all">{user?.email}</p>
+          <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 px-4 py-1.5 text-xs font-bold">
+            <Eye className="w-3.5 h-3.5" /> Viewer · read-only
+          </p>
+          <p className="text-sm text-muted-foreground font-medium mt-4">
+            You can view photos and videos{user?.viewerOf?.length ? ` shared by ${user.viewerOf.map(o => o.name || o.email).join(', ')}` : ''}.
+            Upload, delete, backup, share, download and settings are not available with viewer access.
+          </p>
+          <div className="mt-8 pt-6 border-t border-border/60">
+            <Button variant="danger" className="w-full gap-2 rounded-xl" onClick={logout}>
+              <LogOut className="w-4 h-4" /> Sign Out
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-8">
@@ -300,6 +333,8 @@ export function Profile() {
               </button>
             </div>
           </div>
+
+          <ViewerAccessCard />
 
           <div id="auto-backup" className="scroll-mt-24"><AutoBackupCard /></div>
 

@@ -8,6 +8,7 @@ import { formatSize, formatDate } from '../../lib/fileUtils';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { downloadWithNotification } from '../../lib/download';
+import { useIsViewer } from '../../store/authStore';
 
 interface FileActionModalProps {
   isOpen: boolean;
@@ -32,6 +33,7 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
   const [sharePw, setSharePw] = useState('');
   const [sharing, setSharing] = useState(false);
   const drives = useDriveStore(s => s.drives);
+  const viewer = useIsViewer();
   const [panel, setPanel] = useState<''|'details'|'copy'|'move'>('');
   const [details, setDetails] = useState<any>(null);
   const [destDrive, setDestDrive] = useState('');
@@ -131,6 +133,8 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                     <Eye className="w-4 h-4 mr-2" /> Preview
                   </Button>
                 )}
+                {viewer && <p className="text-xs text-muted-foreground px-1 py-1">Read-only viewer access — you can view photos and videos, but cannot download, share, rename or delete them.</p>}
+                {!viewer && (<>
                 <Button 
                   variant="outline" 
                   className="justify-start w-full"
@@ -224,6 +228,7 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                 >
                   <Trash2 className="w-4 h-4 mr-2" /> {inTrash ? 'Delete permanently' : 'Move to trash'}
                 </Button>
+                </>)}
               </>
             )}
 

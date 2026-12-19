@@ -11,6 +11,8 @@ import { db } from './db.js';
 import { sendEmail, passwordResetEmail, otpEmail, emailConfigured } from './mailer.js';
 import { APP_URL, cookieOptions, rateLimit, sha256, normalizeEmail, validEmail } from './security.js';
 import { verifySession } from './authMiddleware.js';
+import { getAccess, isViewer } from './roles.js';
+const publicUser = async (user:any) => { const access = await getAccess(user.id, user.email); return { id: user.id, name: user.name, email: user.email, avatar: user.avatar || null, username: user.username || null, timezone: user.timezone || 'Asia/Kolkata', language: user.language || 'English (India)', preferences: user.preferences || null, role: access.role, viewerOf: access.owners.map(o => ({ name: o.name, email: o.email })) }; };
 const DUMMY_HASH = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
 const issueSession = (res:any,user:any)=>{const token=jwt.sign({userId:user.id,tv:user.token_version||0},JWT_SECRET!,{expiresIn:'7d'});res.cookie('auth_token',token,cookieOptions(7*24*60*60*1000));};
 
@@ -71,7 +73,7 @@ router.post('/register/verify', rateLimit({windowMs:3600000,max:20,keyByEmail:tr
       email_verified:true, token_version:0, created_at:new Date().toISOString() };
     await newUserRef.set(newUser); await ref.delete();
     issueSession(res,newUser);
-    res.status(201).json({ user:{ id:newUser.id, name:newUser.name, email:newUser.email } });
+    res.status(201).json({ user: await publicUser(newUser) });
   } catch(e){ console.error('Verify OTP error:',e); res.status(500).json({error:'Internal server error'}); }
 });
 
@@ -94,9 +96,7 @@ router.post('/login', rateLimit({windowMs:900000,max:10,keyByEmail:true}), async
 
     issueSession(res,user);
 
-    res.json({
-      user: { id: user.id, name: user.name, email: user.email, avatar: user.avatar || null, username: user.username || null, timezone: user.timezone || 'Asia/Kolkata', language: user.language || 'English (India)', preferences: user.preferences || null }
-    });
+    res.json({ user: await publicUser(user) });
   } catch (error) {
     console.error('Login error:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -108,7 +108,7 @@ router.get('/me', async (req, res) => {
   const s = await verifySession(req);
   if (!s) return res.status(401).json({ error: 'Unauthorized' });
   const user = s.user;
-  res.json({ user: { id: user.id, name: user.name, email: user.email, avatar: user.avatar || null, username: user.username || null, timezone: user.timezone || 'Asia/Kolkata', language: user.language || 'English (India)', preferences: user.preferences || null } });
+  res.json({ user: await publicUser(user) });
 });
 
 // Logout
@@ -194,6 +194,8 @@ router.post('/reset-password', rateLimit({windowMs:3600000,max:10}), async (req,
 router.patch('/profile', async (req, res) => {
   const session = await verifySession(req);
   if (!session) return res.status(401).json({ error: 'Unauthorized' });
+  if (isViewer(await getAccess(session.id, session.user.email)))
+    return res.status(403).json({ error: 'Viewer access is read-only. Settings cannot be changed.', code: 'VIEWER_READ_ONLY' });
   try {
     const decoded = { userId: session.id };
     const { name, timezone, language, username, avatar, preferences } = req.body || {};
