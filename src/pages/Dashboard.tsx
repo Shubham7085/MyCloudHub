@@ -136,27 +136,27 @@ export function Dashboard() {
   const completedUploads = tasks.filter(t => t.status === 'completed');
 
   return (
-    <div className="space-y-7 max-w-7xl mx-auto pb-4">
+    <div className="space-y-7 max-w-7xl mx-auto pb-4 overflow-x-hidden">
       <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFilesSelected} />
 
       {/* Hero — Design 1: large ring top center */}
       <section className="relative">
         <div className="absolute -top-10 right-0 w-72 h-72 bg-gradient-to-br from-blue-300/40 to-violet-300/40 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative flex flex-wrap items-start justify-between gap-4">
+        <div className="relative flex flex-wrap items-start justify-between gap-3 max-w-full">
           <div className="min-w-0">
             <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-sm text-muted-foreground font-medium">Welcome <span className="align-middle">👋</span></motion.p>
-            <motion.h1 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="text-3xl sm:text-4xl font-extrabold tracking-tight text-foreground">{firstName}</motion.h1>
-            <p className="text-sm text-muted-foreground mt-1 font-medium">{drives.length > 0 ? 'Your files are safe and synced.' : 'Connect a drive to get started.'}</p>
+            <motion.h1 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="text-[22px] leading-tight sm:text-4xl font-extrabold tracking-tight text-foreground break-words">{firstName}</motion.h1>
+            <p className="hidden min-[420px]:block text-sm text-muted-foreground mt-1 font-medium">{drives.length > 0 ? 'Your files are safe and synced.' : 'Connect a drive to get started.'}</p>
           </div>
-          <button onClick={() => navigate('/analytics')} className="flex items-center gap-3 glass-strong rounded-[1.7rem] px-3.5 py-2.5 text-left shrink-0 active:scale-[0.98] transition-transform" aria-label="Storage details">
-            <span className="relative w-14 h-14 shrink-0">
+          <button onClick={() => navigate('/analytics')} className="flex items-center gap-2.5 glass-strong rounded-[1.5rem] px-3 py-2.5 text-left flex-1 min-w-0 max-w-[13.5rem] ml-auto active:scale-[0.98] transition-transform" aria-label="Storage details">
+            <span className="relative w-12 h-12 shrink-0">
               <svg viewBox="0 0 200 200" className="w-full h-full -rotate-90"><defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#2563eb" /><stop offset="100%" stopColor="#7c3aed" /></linearGradient></defs><circle cx="100" cy="100" r={R} fill="none" strokeWidth="22" className="stroke-muted" /><circle cx="100" cy="100" r={R} fill="none" stroke="url(#ringGrad)" strokeWidth="22" strokeLinecap="round" strokeDasharray={CIRC} strokeDashoffset={CIRC - (CIRC * Math.max(usedPct, totalUsed > 0 ? 2 : 0)) / 100} /></svg>
               <span className="absolute inset-0 flex items-center justify-center text-[10px] font-extrabold text-foreground">{usedPct < 1 && usedPct > 0 ? usedPct.toFixed(2) : usedPct.toFixed(0)}%</span>
             </span>
             <span className="min-w-0">
-              <span className="block text-sm font-extrabold text-foreground leading-tight">{formatSize(totalUsed)} <span className="text-muted-foreground font-semibold">of {formatSize(totalCapacity)}</span></span>
+              <span className="block text-[13px] font-extrabold text-foreground leading-tight whitespace-nowrap">{formatSize(totalUsed)} <span className="text-muted-foreground font-semibold">of {formatSize(totalCapacity)}</span></span>
               <span className="block text-[11px] text-blue-600 font-bold mt-0.5">{formatSize(Math.max(0, totalCapacity - totalUsed))} free · {drives.length} drives</span>
-              <span className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5">{breakdown.map(b => <span key={b.label} className="flex items-center gap-1 text-[10px] text-muted-foreground font-medium"><span className={`w-1.5 h-1.5 rounded-full ${b.dot}`} />{formatSize(b.size)} {b.label}</span>)}</span>
+              <span className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 max-w-[9.5rem]">{breakdown.map(b => <span key={b.label} className="flex items-center gap-1 text-[9px] leading-tight text-muted-foreground font-medium whitespace-nowrap"><span className={`w-1.5 h-1.5 shrink-0 rounded-full ${b.dot}`} />{formatSize(b.size)} {b.label}</span>)}</span>
             </span>
           </button>
           <div className="flex flex-wrap gap-2.5 w-full">
@@ -174,12 +174,12 @@ export function Dashboard() {
           <h2 className="text-xl font-extrabold tracking-tight text-foreground">Smart Categories</h2>
           <button onClick={() => navigate('/files')} className="text-sm font-semibold text-blue-600 flex items-center gap-1">See all <ArrowUpRight className="w-3.5 h-3.5" /></button>
         </div>
-        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
           {categories.map((c, i) => (
             <motion.button key={c.key} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05, type: 'spring', stiffness: 300, damping: 26 }} onClick={c.onClick}
-              className="relative text-left glass rounded-[1.6rem] p-4 hover:-translate-y-0.5 active:scale-[0.97] transition-all group">
-              <div className="flex items-center gap-3">
-                <div className={`relative w-12 h-12 shrink-0 rounded-2xl bg-gradient-to-br ${c.grad} shadow-md shadow-black/10 flex items-center justify-center text-white group-hover:scale-105 transition-transform`}>
+              className="relative text-left glass rounded-[1.4rem] p-3 sm:p-4 hover:-translate-y-0.5 active:scale-[0.97] transition-all group">
+              <div className="flex items-center gap-2.5">
+                <div className={`relative w-10 h-10 sm:w-12 sm:h-12 shrink-0 rounded-2xl bg-gradient-to-br ${c.grad} shadow-md shadow-black/10 flex items-center justify-center text-white group-hover:scale-105 transition-transform`}>
                   <c.icon className="w-6 h-6" strokeWidth={1.9} />
                   {!!c.badge && <span className="absolute -top-1.5 -right-1.5 bg-orange-500 text-white text-[11px] font-bold rounded-full min-w-6 h-6 px-1 flex items-center justify-center shadow">{c.badge}</span>}
                 </div>
