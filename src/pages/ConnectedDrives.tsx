@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useDriveStore } from '../store/driveStore';
 import { Button } from '../components/ui/Button';
 import { HardDrive, Trash2, Plus, ExternalLink, RefreshCw } from 'lucide-react';
+import { BackButton } from '../components/ui/BackButton';
 
 export function ConnectedDrives() {
   const { drives, isLoading, error, fetchDrives, disconnectDrive } = useDriveStore();
@@ -62,6 +63,7 @@ export function ConnectedDrives() {
 
   return (
     <div className="p-4 md:p-8 max-w-5xl mx-auto space-y-8">
+      <BackButton />
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Connected Drives</h1>

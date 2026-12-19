@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { BackButton } from '../components/ui/BackButton';
+import { fetchAllDriveFiles, findDuplicateGroups, trashFile, DuplicateGroup, SmartFile } from '../lib/smartFiles';
 import { useDriveStore } from '../store/driveStore';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/Card';
 import { File, Search, Trash2, ArrowRight, ShieldAlert } from 'lucide-react';
@@ -8,24 +10,40 @@ import { formatSize } from '../lib/fileUtils';
 
 export function Analytics() {
   const { drives } = useDriveStore();
-  const [duplicates, setDuplicates] = useState<any[]>([]);
+  const [duplicates, setDuplicates] = useState<DuplicateGroup[]>([]);
   const [loading, setLoading] = useState(false);
   const [scanned, setScanned] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const scanForDuplicates = async () => {
+  // Same shared logic + dataset as the Dashboard Duplicates tile.
+  // (The old /api/drives/analytics/duplicates endpoint was a stub
+  // that always returned an empty list, hence "4 on tile, none here".)
+  const scanForDuplicates = useCallback(async () => {
     setLoading(true);
     setScanned(true);
     try {
-      const res = await fetch('/api/drives/analytics/duplicates', { credentials: 'include' });
-      if (res.ok) {
-        const data = await res.json();
-        setDuplicates(data.duplicates || []);
-      }
+      setDuplicates(findDuplicateGroups(await fetchAllDriveFiles()));
     } catch (err) {
       console.error('Failed to scan duplicates', err);
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  useEffect(() => { scanForDuplicates(); }, [scanForDuplicates]);
+
+  const handleDelete = async (file: SmartFile) => {
+    if (!window.confirm(`"${file.name}" ko trash me bheju?\nYe Drive ke trash se wapas la sakte ho.`)) return;
+    setDeletingId(`${file.driveId}-${file.id}`);
+    try {
+      if (await trashFile(file)) {
+        setDuplicates(prev => prev
+          .map(g => ({ ...g, files: g.files.filter(f => !(f.id === file.id && f.driveId === file.driveId)) }))
+          .filter(g => g.files.length > 1)
+          .map(g => ({ ...g, wasted: g.size * (g.files.length - 1) })));
+      } else alert('Delete nahi ho paya, dobara try karo.');
+    } catch { alert('Delete nahi ho paya, dobara try karo.'); }
+    finally { setDeletingId(null); }
   };
 
   const totalSpace = drives.reduce((acc, d) => acc + (d.total_space || 0), 0);
@@ -34,6 +52,7 @@ export function Analytics() {
 
   return (
     <div className="max-w-7xl mx-auto p-4 md:p-8 space-y-6">
+      <BackButton />
       <div>
         <h1 className="text-3xl font-bold text-foreground">Storage Analytics</h1>
         <p className="text-muted-foreground mt-2">Insights and optimization for your connected drives.</p>
@@ -132,7 +151,7 @@ export function Analytics() {
                   <div className="flex items-center justify-between mb-3 border-b border-border/50 pb-2">
                     <div className="font-medium">{group.name}</div>
                     <div className="text-xs font-semibold bg-destructive/10 text-destructive px-2 py-1 rounded">
-                      {formatSize(group.size)} wasted
+                      {formatSize(group.wasted)} extra
                     </div>
                   </div>
                   <div className="space-y-2">
@@ -140,10 +159,12 @@ export function Analytics() {
                       <div key={file.id} className="flex items-center justify-between text-sm bg-background p-2 rounded border border-border/50">
                         <div className="flex items-center gap-2 overflow-hidden">
                           <File className="w-4 h-4 text-muted-foreground shrink-0" />
-                          <span className="truncate flex-1" title={file.driveName}>{file.driveName}</span>
+                          <span className="truncate flex-1" title={file.driveName}>{file.name} • {file.driveName || 'Google Drive'} • {formatSize(file.size)}</span>
                         </div>
-                        <Button variant="ghost" size="sm" className="text-destructive h-8 px-2 shrink-0">
-                          <Trash2 className="w-3 h-3 mr-1" /> Delete
+                        <Button variant="ghost" size="sm" className="text-destructive h-8 px-2 shrink-0"
+                          disabled={deletingId === `${file.driveId}-${file.id}`}
+                          onClick={() => handleDelete(file)}>
+                          <Trash2 className="w-3 h-3 mr-1" /> {deletingId === `${file.driveId}-${file.id}` ? '...' : 'Delete'}
                         </Button>
                       </div>
                     ))}

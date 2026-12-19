@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { useParams, useLocation, Link } from 'react-router-dom';
+import { useParams, useLocation, Link, useNavigate } from 'react-router-dom';
+import { BackButton } from '../components/ui/BackButton';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useUploadStore } from '../store/uploadStore';
 import { useDropzone } from 'react-dropzone';
@@ -53,6 +54,7 @@ import { X as CloseIcon } from 'lucide-react';
 export function DriveExplorer() {
   const { id: driveId } = useParams<{ id: string }>();
   const location = useLocation();
+  const navigate = useNavigate();
   const { drives, fetchDrives } = useDriveStore();
   
   const drive = drives.find(d => d.id === driveId);
@@ -155,7 +157,36 @@ export function DriveExplorer() {
   }, [fetchFiles]);
 
   const handleNavigateToFolder = (folderId: string, folderName: string) => {
+    // Push a history entry so the phone/browser Back button steps
+    // out of the folder instead of leaving the drive entirely.
+    window.history.pushState({ ...(window.history.state || {}), mchFolder: folderId }, '');
     setFolderStack(prev => [...prev, { id: folderId, name: folderName }]);
+  };
+
+  // Browser/phone Back inside nested folders pops one folder level.
+  const folderStackRef = useRef(folderStack);
+  folderStackRef.current = folderStack;
+  useEffect(() => {
+    const onPop = () => {
+      if (folderStackRef.current.length > 1) {
+        setFolderStack(prev => prev.slice(0, -1));
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const handleBack = () => {
+    if (folderStack.length > 1) {
+      // Go through history so the popstate handler pops the folder
+      // and the history stack stays in sync.
+      if ((window.history.state as any)?.mchFolder) window.history.back();
+      else setFolderStack(prev => prev.slice(0, -1));
+    } else {
+      const idx = (window.history.state as { idx?: number } | null)?.idx;
+      if (typeof idx === 'number' && idx > 0) navigate(-1);
+      else navigate('/');
+    }
   };
 
   const handleNavigateToBreadcrumb = (index: number) => {
@@ -253,6 +284,7 @@ export function DriveExplorer() {
       {/* Header & Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 relative z-10">
         <div>
+          <div className="mb-3"><BackButton onBack={handleBack} /></div>
           <div className="flex items-center text-sm text-muted-foreground mb-2 overflow-x-auto whitespace-nowrap scrollbar-hide">
             <Link to="/" className="hover:text-foreground transition-colors flex items-center gap-1.5">
               <HardDrive className="w-4 h-4" />

@@ -8,6 +8,7 @@ import { Avatar } from '../components/ui/Avatar';
 import { formatSize, formatDate, getFileIcon, isFolder } from '../lib/fileUtils';
 import { FileActionModal } from '../components/dashboard/FileActionModal';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
+import { BackButton } from '../components/ui/BackButton';
 import { AnimatePresence, motion } from 'motion/react';
 import { X as CloseIcon } from 'lucide-react';
 
@@ -62,7 +63,7 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
       // This view is a flat, cross-drive list — it doesn't know how to drill
       // into a specific subfolder, so take the person into that drive's
       // explorer instead of bouncing them to drive.google.com directly.
-      if (file.driveId) navigate(`/drives/${file.driveId}`);
+      if (file.driveId) navigate(`/drives/${file.driveId}`, { state: { initialFolder: { id: file.id, name: file.name } } });
       return;
     }
     if (file.mimeType && (file.mimeType.includes('image') || file.mimeType.includes('video'))) {
@@ -81,7 +82,8 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
 
   return (
     <div className="h-[calc(100vh-4rem)] flex flex-col max-w-7xl mx-auto p-4 md:p-6 lg:p-8">
-      <div className="flex items-center mb-6">
+      <div className="flex items-center gap-3 mb-6">
+        <BackButton />
         {icon}
         <h1 className="text-2xl font-bold text-foreground">{title}</h1>
       </div>

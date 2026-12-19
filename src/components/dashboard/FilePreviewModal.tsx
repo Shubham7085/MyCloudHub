@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { X as CloseIcon, ExternalLink, File as FileIcon } from 'lucide-react';
+import { X as CloseIcon, ExternalLink, File as FileIcon, ArrowLeft } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { Button } from '../ui/Button';
 
 export interface PreviewableFile {
@@ -29,7 +30,27 @@ const formatSize = (bytesStr?: string) => {
 };
 
 export function FilePreviewModal({ file, onClose }: FilePreviewModalProps) {
+  const pushedRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Opening a preview adds a history entry so phone/browser Back
+  // returns to the file list instead of leaving the app.
+  useEffect(() => {
+    if (!file) return;
+    window.history.pushState({ ...(window.history.state || {}), mchPreview: file.id }, '');
+    pushedRef.current = true;
+    const onPop = () => { pushedRef.current = false; onCloseRef.current(); };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [file?.id]);
+
   if (!file) return null;
+
+  const handleClose = () => {
+    if (pushedRef.current && (window.history.state as any)?.mchPreview) window.history.back();
+    else onClose();
+  };
 
   const isImage = file.mimeType?.includes('image');
   const isVideo = file.mimeType?.includes('video');
@@ -40,7 +61,7 @@ export function FilePreviewModal({ file, onClose }: FilePreviewModalProps) {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-4 lg:p-8" onClick={onClose}>
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-4 lg:p-8" onClick={handleClose}>
         <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -48,6 +69,11 @@ export function FilePreviewModal({ file, onClose }: FilePreviewModalProps) {
           className="relative w-full h-full flex flex-col items-center justify-center"
           onClick={(e) => e.stopPropagation()}
         >
+          <div className="absolute top-4 left-4 z-10">
+            <Button variant="ghost" className="text-white hover:bg-white/20 gap-1.5 h-10 pl-2.5 pr-3.5 rounded-full bg-white/10" onClick={handleClose} aria-label="Back">
+              <ArrowLeft className="w-5 h-5" /> Back
+            </Button>
+          </div>
           <div className="absolute top-4 right-4 flex items-center gap-4 text-white z-10">
             {file.webViewLink && (
               <Button variant="ghost" className="text-white hover:bg-white/20 gap-2" onClick={() => window.open(file.webViewLink, '_blank')}>
@@ -55,7 +81,7 @@ export function FilePreviewModal({ file, onClose }: FilePreviewModalProps) {
                 Open in Drive
               </Button>
             )}
-            <Button variant="ghost" size="icon" className="text-white hover:bg-white/20 w-10 h-10 rounded-full" onClick={onClose}>
+            <Button variant="ghost" size="icon" className="text-white hover:bg-white/20 w-10 h-10 rounded-full" onClick={handleClose}>
               <CloseIcon className="w-6 h-6" />
             </Button>
           </div>

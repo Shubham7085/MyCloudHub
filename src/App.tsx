@@ -16,6 +16,7 @@ const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Pro
 const Analytics = lazy(() => import('./pages/Analytics').then(m => ({ default: m.Analytics })));
 const CrossDriveView = lazy(() => import('./pages/CrossDriveView').then(m => ({ default: m.CrossDriveView })));
 const ConnectedDrives = lazy(() => import('./pages/ConnectedDrives').then(m => ({ default: m.ConnectedDrives })));
+const CategoryView = lazy(() => import('./pages/CategoryView').then(m => ({ default: m.CategoryView })));
 import { ThemeProvider } from './components/ThemeProvider';
 import { UploadManager } from './components/dashboard/UploadManager';
 import { useEffect, lazy, Suspense } from 'react';
@@ -63,6 +64,7 @@ function AppContent() {
             <Route path="/shared" element={<CrossDriveView mode="shared" />} />
             <Route path="/drives" element={<ConnectedDrives />} />
             <Route path="/analytics" element={<Analytics />} />
+            <Route path="/category/:type" element={<CategoryView />} />
             <Route path="/trash" element={<CrossDriveView mode="trash" />} />
             <Route path="/settings" element={<Navigate to="/profile" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />

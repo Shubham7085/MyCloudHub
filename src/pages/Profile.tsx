@@ -1,4 +1,5 @@
 import { useForm } from 'react-hook-form';
+import { BackButton } from '../components/ui/BackButton';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../store/authStore';
@@ -54,6 +55,7 @@ export function Profile() {
 
   return (
     <div className="max-w-5xl mx-auto space-y-8 pb-8">
+      <BackButton />
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-foreground">Profile Settings</h1>
         <p className="text-muted-foreground text-sm mt-1 font-medium">Manage your account details and preferences.</p>

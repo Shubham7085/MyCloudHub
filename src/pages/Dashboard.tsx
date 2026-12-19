@@ -12,6 +12,7 @@ import { useDriveStore } from '../store/driveStore';
 import { useUploadStore } from '../store/uploadStore';
 import { useNavigate } from 'react-router-dom';
 import { getStorageCategory, getRecentFileType, isFolder, formatSize, StorageCategory } from '../lib/fileUtils';
+import { filterByCategory, findDuplicateGroups, SmartCategoryKey } from '../lib/smartFiles';
 
 interface DriveFile {
   id: string; name: string; mimeType: string; size?: string; modifiedTime: string;
@@ -93,9 +94,12 @@ export function Dashboard() {
     if (file.mimeType.includes('image') || file.mimeType.includes('video')) setPreviewFile({ ...file, driveId: file.driveId });
     else if (file.webViewLink) window.open(file.webViewLink, '_blank');
   };
-  const handleCategoryClick = (categoryType: StorageCategory) => {
-    const driveId = requireADrive(); if (!driveId) return;
-    navigate(`/drives/${driveId}`, { state: { initialFilter: categoryType } });
+  // Categories are cross-drive: counts come from all drives' recent files,
+  // so the opened view must list that same cross-drive set — not one
+  // drive's root folder (which was usually the empty 5 TB drive).
+  const handleCategoryClick = (categoryType: SmartCategoryKey) => {
+    if (drives.length === 0) { alert('Connect a drive first to do this.'); return; }
+    navigate(`/category/${categoryType}`);
   };
 
   const totalUsed = drives.reduce((a, d) => a + (d.used_space || 0), 0);
@@ -107,16 +111,14 @@ export function Dashboard() {
     const files = recentFiles.filter(f => !isFolder(f.mimeType));
     const stat = (list: DriveFile[]) => ({ count: list.length, size: list.reduce((a, f) => a + (f.size ? parseInt(f.size, 10) : 0), 0) });
     const byCat = (c: StorageCategory) => stat(files.filter(f => getStorageCategory(f.mimeType) === c));
-    const seen = new Map<string, number>();
-    files.forEach(f => { const k = `${f.name.toLowerCase()}|${f.size || ''}`; seen.set(k, (seen.get(k) || 0) + 1); });
-    const dupFiles = files.filter(f => (seen.get(`${f.name.toLowerCase()}|${f.size || ''}`) || 0) > 1);
+    const dupFiles = findDuplicateGroups(recentFiles as any).flatMap(g => g.files) as DriveFile[];
     return [
       { key: 'images', label: 'Photos', icon: ImageIcon, grad: 'from-rose-400 to-pink-500', ...byCat('images'), onClick: () => handleCategoryClick('images') },
       { key: 'videos', label: 'Videos', icon: Video, grad: 'from-violet-400 to-purple-600', ...byCat('videos'), onClick: () => handleCategoryClick('videos') },
       { key: 'documents', label: 'Documents', icon: FileText, grad: 'from-sky-400 to-blue-600', ...byCat('documents'), onClick: () => handleCategoryClick('documents') },
       { key: 'audio', label: 'Audio', icon: Music, grad: 'from-emerald-400 to-teal-500', ...byCat('audio'), onClick: () => handleCategoryClick('audio') },
-      { key: 'large', label: 'Large Files', icon: FileUp, grad: 'from-amber-400 to-orange-500', ...stat(files.filter(f => (f.size ? parseInt(f.size, 10) : 0) >= 100 * 1024 * 1024)), onClick: () => navigate('/files') },
-      { key: 'dup', label: 'Duplicates', icon: Copy, grad: 'from-indigo-400 to-violet-500', ...stat(dupFiles), badge: dupFiles.length, onClick: () => navigate('/analytics') },
+      { key: 'large', label: 'Large Files', icon: FileUp, grad: 'from-amber-400 to-orange-500', ...stat(filterByCategory(recentFiles as any, 'large') as DriveFile[]), onClick: () => handleCategoryClick('large') },
+      { key: 'dup', label: 'Duplicates', icon: Copy, grad: 'from-indigo-400 to-violet-500', ...stat(dupFiles), badge: dupFiles.length, onClick: () => handleCategoryClick('duplicates') },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recentFiles, drives]);
