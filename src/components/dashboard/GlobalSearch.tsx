@@ -80,7 +80,7 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
               <input
                 ref={inputRef}
                 className="flex-1 bg-transparent border-none outline-none text-lg text-foreground placeholder:text-muted-foreground"
-                placeholder="Search across all drives..."
+                placeholder="Search — naam, ya AI: beach wali photo, shaadi, bill..."
                 value={query}
                 onChange={e => setQuery(e.target.value)}
               />
@@ -118,6 +118,8 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                         <p className="text-xs text-muted-foreground truncate flex items-center gap-1">
                           Drive: {result.driveName}
                         </p>
+                        {result.aiCaption && <p className="text-[11px] text-violet-600 dark:text-violet-300 truncate">✨ {result.aiCaption}</p>}
+                        {result.aiTags?.length > 0 && <p className="flex flex-wrap gap-1 mt-1">{result.aiTags.slice(0,5).map((t:string)=>(<span key={t} className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-300">{t}</span>))}</p>}
                       </div>
                       <ExternalLink className="w-4 h-4 text-muted-foreground opacity-50" />
                     </div>
@@ -129,7 +131,7 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                 </div>
               ) : (
                 <div className="p-8 text-center text-muted-foreground">
-                  Start typing to search files and folders
+                  Naam se search karo, ya AI tags se — jaise beach, shaadi, bill (AI on + photo analyzed honi chahiye)
                 </div>
               )}
             </div>

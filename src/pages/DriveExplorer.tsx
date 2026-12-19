@@ -1,4 +1,6 @@
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
+import { FileFilterBar } from '../components/dashboard/FileFilterBar';
+import { applyFileFilters, defaultFilters, FileFilterState } from '../lib/fileFilters';
 import { promptDialog } from '../store/toastStore';
 import { usePrefsStore } from '../store/prefsStore';
 import { useParams, useLocation, Link, useNavigate } from 'react-router-dom';
@@ -84,6 +86,12 @@ export function DriveExplorer() {
   );
 
   const [selectedActionFile, setSelectedActionFile] = useState<DriveFile | null>(null);
+  const [fileFilters, setFileFilters] = useState<FileFilterState>(defaultFilters);
+  const displayFiles = useMemo(() => {
+    const folders = files.filter(f => isFolder(f.mimeType));
+    const rest = applyFileFilters(files.filter(f => !isFolder(f.mimeType)).map(f => ({ ...f, driveId: driveId || '' })), fileFilters);
+    return [...(fileFilters.type === 'all' ? folders : []), ...rest];
+  }, [files, fileFilters, driveId]);
   const [previewFile, setPreviewFile] = useState<PreviewableFile | null>(null);
 
   const currentFolder = folderStack[folderStack.length - 1];
@@ -207,7 +215,7 @@ export function DriveExplorer() {
 
   // Virtualizer setup
   const rowVirtualizer = useVirtualizer({
-    count: files.length,
+    count: displayFiles.length,
     getScrollElement: () => parentRef.current,
     estimateSize: () => viewMode === 'list' ? 88 : 200,
     overscan: 5,
@@ -385,6 +393,7 @@ export function DriveExplorer() {
         </div>
       </div>
 
+      <div className="mb-2"><FileFilterBar value={fileFilters} onChange={setFileFilters} /></div>
       <div className="flex items-center gap-2 mb-3 overflow-x-auto pb-1">
         {([['name','Name'],['date','Date'],['size','Size']] as const).map(([k,label]) => (
           <button key={k} onClick={() => handleSortChange(k)}
@@ -392,7 +401,7 @@ export function DriveExplorer() {
             {label} {sortBy === k && <ArrowUpDown className="w-3 h-3" />}
           </button>
         ))}
-        <span className="text-[11px] text-muted-foreground font-medium ml-1 shrink-0">{files.length} items</span>
+        <span className="text-[11px] text-muted-foreground font-medium ml-1 shrink-0">{displayFiles.length} items</span>
       </div>
 
       {/* Main Content Area */}
@@ -412,7 +421,7 @@ export function DriveExplorer() {
               <Button variant="outline" onClick={() => fetchFiles()} className="mt-4">Try Again</Button>
             )}
           </div>
-        ) : files.length === 0 ? (
+        ) : displayFiles.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full p-8 text-muted-foreground text-center">
             <Folder className="w-16 h-16 mb-4 opacity-20" />
             <p className="font-medium text-foreground">This folder is empty</p>
@@ -428,7 +437,7 @@ export function DriveExplorer() {
           >
             {viewMode === 'list' ? (
               rowVirtualizer.getVirtualItems().map((virtualRow) => {
-                const file = files[virtualRow.index];
+                const file = displayFiles[virtualRow.index];
                 return (
                   <div
                     key={file.id}
@@ -443,7 +452,7 @@ export function DriveExplorer() {
                 );
               })
             ) : (
-              files.map(file => (
+              displayFiles.map(file => (
                 <div 
                   key={file.id}
                   className="group flex flex-col glass rounded-[1.4rem] overflow-hidden cursor-pointer active:scale-[0.98] transition-all duration-200"

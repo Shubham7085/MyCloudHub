@@ -5,7 +5,7 @@ import { google } from 'googleapis';
 import { db } from './db.js';
 import { requireAuth, verifySession, AuthRequest } from './authMiddleware.js';
 import crypto from 'crypto';
-import { APP_URL, JWT_SECRET, encryptToken, decryptToken, encryptionEnabled, sha256, validDriveId, contentDisposition } from './security.js';
+import { APP_URL, JWT_SECRET, encryptToken, decryptToken, encryptionEnabled, sha256, validDriveId, contentDisposition, rateLimit } from './security.js';
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25*1024*1024, files: 1 } });
@@ -275,7 +275,54 @@ router.post('/:id/upload/session', requireAuth, async (req: AuthRequest, res) =>
   }
 });
 
-// 5. Search across all drives
+
+// ---- AI photo tags / caption / OCR (Gemini free tier) ----
+// Privacy: default OFF. Only runs when the user enabled AI in Profile AND
+// GEMINI_API_KEY is set in the hosting env (never in chat/repo). The client
+// sends a small (<=512px) JPEG thumbnail, never the original photo.
+const geminiKey = () => process.env.GEMINI_API_KEY || '';
+async function aiEnabledFor(userId: string): Promise<boolean> {
+  try { const u = await db.collection('users').doc(userId).get(); return u.exists && u.data()?.preferences?.aiEnabled === true; } catch { return false; }
+}
+router.get('/ai/status', requireAuth, async (req: AuthRequest, res) => {
+  res.json({ configured: !!geminiKey(), enabled: await aiEnabledFor(req.user!.id) });
+});
+router.post('/ai/analyze', requireAuth, rateLimit({ windowMs: 3600000, max: 60 }), async (req: AuthRequest, res) => {
+  const { driveId, fileId, name, mimeType, size, imageBase64 } = req.body || {};
+  if (!validDriveId(driveId) || !validDriveId(fileId) || typeof imageBase64 !== 'string' || imageBase64.length > 900000)
+    return res.status(400).json({ error: 'Invalid analyze request' });
+  if (!geminiKey()) return res.status(503).json({ error: 'AI abhi setup nahi hai — GEMINI_API_KEY add karna hoga.' });
+  if (!(await aiEnabledFor(req.user!.id))) return res.status(403).json({ error: 'AI band hai — Profile me AI photo search on karo.' });
+  const driveDoc = await db.collection('drives').doc(driveId).get();
+  if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
+  try {
+    const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+    const prompt = 'Describe this image for a personal photo library search index. Reply ONLY with JSON: {"tags":["8-12 short lowercase tags in English and Hinglish, e.g. beach, samundar, family, shaadi, document, bill"],"caption":"one short sentence describing the image","ocrText":"all readable text in the image, empty string if none"}';
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey() },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: imageBase64 } }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } }),
+    });
+    if (!r.ok) { console.error('Gemini error', r.status); return res.status(502).json({ error: 'AI service se jawab nahi aaya, baad me try karo.' }); }
+    const data: any = await r.json();
+    const text = data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '{}';
+    let parsed: any = {}; try { parsed = JSON.parse(text); } catch {}
+    const ai = {
+      tags: Array.isArray(parsed.tags) ? parsed.tags.slice(0, 15).map((s: any) => String(s).toLowerCase().slice(0, 40)) : [],
+      caption: String(parsed.caption || '').slice(0, 300),
+      ocrText: String(parsed.ocrText || '').slice(0, 4000),
+    };
+    await db.collection('aiFileIndex').doc(`${req.user!.id}_${driveId}_${fileId}`).set({
+      user_id: req.user!.id, driveId, fileId,
+      name: String(name || '').slice(0, 300), mimeType: String(mimeType || ''), size: String(size || ''),
+      driveName: driveDoc.data()!.name || 'Google Drive',
+      ...ai, analyzedAt: new Date().toISOString(),
+    });
+    res.json({ ai });
+  } catch (err) { console.error('AI analyze error:', err); res.status(500).json({ error: 'AI analyze nahi ho paya' }); }
+});
+
+// 5. Search across all drives (filename + AI tags/caption/OCR)
 router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
   const query = req.query.q as string;
   if (!query) return res.json({ results: [] });
@@ -283,6 +330,17 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
   const drivesSnapshot = await db.collection('drives').where('user_id', '==', req.user!.id).where('provider', '==', 'google').get();
 
   let allResults: any[] = [];
+  // AI index matches: tags / caption / OCR text (only files the user analyzed)
+  try {
+    const words = String(query).toLowerCase().split(/\s+/).filter(w => w.length > 1);
+    const idx = await db.collection('aiFileIndex').where('user_id', '==', req.user!.id).get();
+    for (const doc of idx.docs) {
+      const d: any = doc.data();
+      const hay = `${d.name} ${(d.tags || []).join(' ')} ${d.caption || ''} ${d.ocrText || ''}`.toLowerCase();
+      if (words.length && words.every(w => hay.includes(w)))
+        allResults.push({ id: d.fileId, name: d.name, mimeType: d.mimeType, driveId: d.driveId, driveName: d.driveName, aiTags: d.tags, aiCaption: d.caption, webViewLink: `https://drive.google.com/file/d/${d.fileId}/view` });
+    }
+  } catch (err) { console.error('AI index search failed', err); }
 
   for (const doc of drivesSnapshot.docs) {
     const driveRecord = doc.data();
@@ -294,11 +352,11 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
 
       const response = await drive.files.list({
         q: `name contains '${String(query).slice(0,200).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}' and trashed = false`,
-        fields: 'files(id, name, mimeType, webViewLink)',
+        fields: 'files(id, name, mimeType, size, modifiedTime, webViewLink)',
         pageSize: 10
       });
 
-      const files = response.data.files?.map(f => ({ ...f, driveName: driveRecord.name })) || [];
+      const files = (response.data.files || []).filter(f => !allResults.some(r => r.id === f.id)).map(f => ({ ...f, driveName: driveRecord.name, driveId: driveRecord.id || doc.id }));
       allResults = [...allResults, ...files];
     } catch (err) {
       console.error(`Search failed for drive ${driveRecord.id}`, err);

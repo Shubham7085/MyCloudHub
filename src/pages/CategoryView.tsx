@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { toast, confirmDialog } from '../store/toastStore';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Image as ImageIcon, Video, FileText, Music, FileUp, Copy, Trash2, HardDrive, Inbox } from 'lucide-react';
+import { Image as ImageIcon, Video, FileText, Music, FileUp, Copy, Trash2, HardDrive, Inbox, Sparkles } from 'lucide-react';
+import { FileFilterBar } from '../components/dashboard/FileFilterBar';
+import { applyFileFilters, defaultFilters, FileFilterState } from '../lib/fileFilters';
+import { analyzeImageFile } from '../lib/aiClient';
+import { usePrefsStore } from '../store/prefsStore';
 import { BackButton } from '../components/ui/BackButton';
 import { Button } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -28,6 +32,10 @@ export function CategoryView() {
   const [error, setError] = useState<string | null>(null);
   const [previewFile, setPreviewFile] = useState<PreviewableFile | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [filters, setFilters] = useState<FileFilterState>(defaultFilters);
+  const [analyzingId, setAnalyzingId] = useState<string | null>(null);
+  const [aiInfo, setAiInfo] = useState<Record<string, string>>({});
+  const aiEnabled = usePrefsStore(s => s.aiEnabled);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -43,7 +51,9 @@ export function CategoryView() {
   useEffect(() => { load(); }, [load]);
 
   // Same dataset + same filter the Dashboard tile counted from.
-  const files = useMemo(() => filterByCategory(allFiles, category), [allFiles, category]);
+  const files = useMemo(() => applyFileFilters(filterByCategory(allFiles, category), filters), [allFiles, category, filters]);
+  const driveOptions = useMemo(() => [...new Map(allFiles.map(f => [f.driveId, { id: f.driveId, name: f.driveName }])).values()], [allFiles]);
+  const handleAnalyze = async (file: SmartFile) => { setAnalyzingId(file.id); try { const ai = await analyzeImageFile(file); setAiInfo(p => ({ ...p, [file.id]: ai.caption + (ai.tags.length ? ' • ' + ai.tags.join(', ') : '') })); toast('AI tags lag gaye — ab search me milegi.', 'success'); } catch (e:any) { toast(e?.message || 'AI analyze nahi ho paya', 'error'); } finally { setAnalyzingId(null); } };
   const dupGroups = useMemo(
     () => (category === 'duplicates' ? findDuplicateGroups(allFiles) : []),
     [allFiles, category]
@@ -89,6 +99,7 @@ export function CategoryView() {
       )}
       <div className="flex-1 min-w-0">
         <p className="font-semibold text-sm text-foreground truncate">{file.name}</p>
+        {aiInfo[file.id] && <p className="text-[11px] text-violet-600 dark:text-violet-300 mt-0.5 truncate">✨ {aiInfo[file.id]}</p>}
         <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1 truncate">
           <HardDrive className="w-3 h-3 shrink-0" />
           <span className="truncate">{file.driveName || 'Google Drive'}</span>
@@ -96,6 +107,12 @@ export function CategoryView() {
         </p>
       </div>
       <span className="text-sm font-semibold text-muted-foreground shrink-0">{formatSize(file.size)}</span>
+      {aiEnabled && file.mimeType.includes('image') && (
+        <Button variant="ghost" size="sm" className="text-violet-600 h-9 px-2.5 shrink-0" disabled={analyzingId === file.id}
+          onClick={(e) => { e.stopPropagation(); handleAnalyze(file); }}>
+          <Sparkles className="w-4 h-4 mr-1" />{analyzingId === file.id ? '…' : 'AI'}
+        </Button>
+      )}
       {showDelete && (
         <Button
           variant="ghost" size="sm"
@@ -125,6 +142,7 @@ export function CategoryView() {
         </div>
       </div>
 
+      <FileFilterBar value={filters} onChange={setFilters} drives={driveOptions} />
       {loading ? (
         <div className="glass rounded-[1.75rem] p-4 space-y-3">
           {[0, 1, 2, 3, 4].map(i => (

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { toast } from './toastStore';
+import { maybeAnalyzeUploaded } from '../lib/aiClient';
 
 export const MAX_UPLOAD_FILES = 1000;
 export const UPLOAD_CONCURRENCY = 4;
@@ -157,6 +158,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) {
           get().setTaskStatus(id, 'completed');
+          try { const fid = JSON.parse(xhr.responseText || '{}').id; const t = get().tasks.find(x => x.id === id); if (t) maybeAnalyzeUploaded(t.file, t.driveId, fid); } catch {}
         } else {
           get().setTaskStatus(id, 'error', 'Upload failed');
         }

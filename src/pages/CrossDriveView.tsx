@@ -12,6 +12,8 @@ import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FileP
 import { BackButton } from '../components/ui/BackButton';
 import { FileListItem } from '../components/dashboard/FileListItem';
 import { AnimatePresence, motion } from 'motion/react';
+import { FileFilterBar } from '../components/dashboard/FileFilterBar';
+import { applyFileFilters, defaultFilters, FileFilterState } from '../lib/fileFilters';
 import { X as CloseIcon } from 'lucide-react';
 
 interface CrossDriveViewProps {
@@ -29,11 +31,8 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
   const [previewFile, setPreviewFile] = useState<PreviewableFile | null>(null);
   const parentRef = useRef<HTMLDivElement>(null);
   const [viewMode, setViewMode] = useState<'list' | 'grid'>(() => usePrefsStore.getState().viewMode);
-  const [sortBy, setSortBy] = useState<'name' | 'date' | 'size'>('date');
-  const sortedFiles = useMemo(() => [...files].sort((a, b) =>
-    sortBy === 'name' ? String(a.name).localeCompare(String(b.name))
-    : sortBy === 'size' ? (parseInt(b.size || '0', 10) - parseInt(a.size || '0', 10))
-    : (new Date(b.modifiedTime || 0).getTime() - new Date(a.modifiedTime || 0).getTime())), [files, sortBy]);
+  const [filters, setFilters] = useState<FileFilterState>(defaultFilters);
+  const sortedFiles = useMemo(() => applyFileFilters(files, filters), [files, filters]);
 
   const fetchFiles = useCallback(async () => {
     setLoading(true);
@@ -97,12 +96,9 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
       </div>
 
       {/* Main Content Area */}
-      <div className="flex items-center gap-2 mb-3">
-        {([['name','Name'],['date','Date'],['size','Size']] as const).map(([k,label]) => (
-          <button key={k} onClick={() => setSortBy(k)}
-            className={`shrink-0 px-3.5 h-9 rounded-full text-xs font-bold transition-all active:scale-95 ${sortBy === k ? 'bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-md shadow-indigo-500/30' : 'glass text-muted-foreground'}`}>{label}</button>
-        ))}
-        <span className="text-[11px] text-muted-foreground font-medium">{sortedFiles.length} items</span>
+      <div className="flex items-start gap-2 mb-3">
+        <FileFilterBar value={filters} onChange={setFilters} drives={drives.map((d:any)=>({id:d.id,email:d.email,name:d.name}))} />
+        <span className="text-[11px] text-muted-foreground font-medium mt-2.5">{sortedFiles.length} items</span>
         <div className="ml-auto flex glass rounded-full p-1">
           <button aria-label="List view" onClick={() => { setViewMode('list'); usePrefsStore.getState().setPrefs({ viewMode: 'list' }); }} className={`w-8 h-8 rounded-full flex items-center justify-center ${viewMode === 'list' ? 'bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow' : 'text-muted-foreground'}`}><ListIcon className="w-4 h-4" /></button>
           <button aria-label="Grid view" onClick={() => { setViewMode('grid'); usePrefsStore.getState().setPrefs({ viewMode: 'grid' }); }} className={`w-8 h-8 rounded-full flex items-center justify-center ${viewMode === 'grid' ? 'bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow' : 'text-muted-foreground'}`}><LayoutGrid className="w-4 h-4" /></button>

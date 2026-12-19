@@ -12,7 +12,7 @@ import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Avatar } from '../components/ui/Avatar';
 import { AvatarCropModal } from '../components/profile/AvatarCropModal';
-import { LogOut, User, Mail, Globe, Palette, Camera, HardDrive, ShieldCheck, Bell, Trash2, LayoutGrid, UploadCloud, ChevronRight } from 'lucide-react';
+import { LogOut, User, Mail, Globe, Palette, Camera, HardDrive, ShieldCheck, Bell, Trash2, LayoutGrid, UploadCloud, ChevronRight, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -275,6 +275,16 @@ export function Profile() {
                 <option value={60}>60 din purani trash file permanent delete</option>
               </select>
               <p className="text-xs text-muted-foreground mt-1.5">App khulne par din me ek baar check hota hai. Permanent delete wapas nahi aata.</p>
+            </div>
+            <div className="flex items-start justify-between gap-3">
+              <span className="text-sm font-medium text-foreground">
+                <span className="flex items-center gap-2"><Sparkles className="w-4 h-4 text-violet-500" /> AI photo search & tags</span>
+                <span className="block text-xs text-muted-foreground mt-1 font-normal">On karne par photo ka chhota thumbnail Google Gemini (free) ko jayega tags/caption ke liye, original photo nahi. Phir "beach wali photo" jaise search chalega. Band rakho to kuch nahi jayega.</span>
+              </span>
+              <button role="switch" aria-checked={prefs.aiEnabled} aria-label="AI photo search" onClick={() => prefs.setPrefs({ aiEnabled: !prefs.aiEnabled })}
+                className={`w-12 h-7 shrink-0 rounded-full p-1 transition-colors ${prefs.aiEnabled ? 'bg-gradient-to-r from-blue-600 to-violet-600' : 'bg-muted'}`}>
+                <span className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${prefs.aiEnabled ? 'translate-x-5' : ''}`} />
+              </button>
             </div>
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium text-foreground flex items-center gap-2"><Bell className="w-4 h-4 text-amber-500" /> Notifications</span>
