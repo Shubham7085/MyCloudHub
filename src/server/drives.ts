@@ -509,9 +509,22 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
   res.json({ results: allResults, total: allResults.length, hasMore });
 });
 
+// Short in-memory cache for cross-drive lists: dashboard/category opens
+// were re-listing every file on every drive (slow on phone). 45s TTL,
+// keyed by user+mode; mutations are visible after TTL or ?fresh=1.
+const allModeCache = new Map<string, { at: number; files: any[] }>();
 // 6. Cross-drive queries
 router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
   const { mode } = req.params;
+  const cacheKey = `${req.user!.id}:${mode}`;
+  const limit = Math.min(20000, Math.max(0, parseInt(String(req.query.limit || '0'), 10) || 0));
+  if (req.query.fresh !== '1') {
+    const hit = allModeCache.get(cacheKey);
+    if (hit && Date.now() - hit.at < 45000) {
+      res.setHeader('Cache-Control', 'private, max-age=30');
+      return res.json({ files: limit ? hit.files.slice(0, limit) : hit.files, cached: true });
+    }
+  }
   const drivesSnapshot = await db.collection('drives').where('user_id', '==', req.user!.id).where('provider', '==', 'google').get();
 
 
@@ -579,8 +592,9 @@ router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
     }
     allFiles.sort((a, b) => new Date(b.modifiedTime).getTime() - new Date(a.modifiedTime).getTime());
 
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({ files: allFiles });
+    allModeCache.set(cacheKey, { at: Date.now(), files: allFiles });
+    res.setHeader('Cache-Control', 'private, max-age=30');
+    res.json({ files: limit ? allFiles.slice(0, limit) : allFiles });
   } catch (err) {
     console.error('Cross-drive query error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -894,7 +908,7 @@ router.get('/:id/files/:fileId/stream', requireAuth, async (req: AuthRequest, re
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
     const drive = google.drive({ version: 'v3', auth: oauth2Client });
 
-    const file = await drive.files.get({ fileId: req.params.fileId, fields: 'name, mimeType' });
+    const file = await drive.files.get({ fileId: req.params.fileId, fields: 'name, mimeType, size' });
 
     if (file.data.mimeType?.includes('application/vnd.google-apps.')) {
       return res.status(400).json({ error: 'Cannot stream Google Workspace documents.' });
@@ -907,6 +921,8 @@ router.get('/:id/files/:fileId/stream', requireAuth, async (req: AuthRequest, re
     res.setHeader('Content-Security-Policy', 'sandbox');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Accept-Ranges', 'bytes');
+    if (!req.headers.range && file.data.size) res.setHeader('Content-Length', String(file.data.size));
 
     const range = req.headers.range;
     const response = await drive.files.get(

@@ -35,6 +35,8 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   const [aiIndex, setAiIndex] = useState<Record<string,{caption:string;tags:string[]}>>({});
   const [overrides, setOverrides] = useState<Record<string,{name?:string;starred?:boolean}>>({});
   const [busy, setBusy] = useState('');
+  const [videoFallback, setVideoFallback] = useState<Record<string, boolean>>({});
+  const [videoStalled, setVideoStalled] = useState<Record<string, boolean>>({});
   const pushedRef = useRef(false);
   const onCloseRef = useRef(onClose); onCloseRef.current = onClose;
   // Close through the history entry we pushed, so Escape / X / Back all
@@ -54,7 +56,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
     // Fresh viewer state for every open/file: a previously deleted,
     // failed-to-load, HD or renamed file must not leak into this session.
     setRemoved({}); setFailed({}); setHd({}); setLoaded({});
-    setOverrides({}); setBusy('');
+    setOverrides({}); setBusy(''); setVideoFallback({}); setVideoStalled({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file?.id, file?.driveId]);
 
@@ -256,8 +258,25 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
               )}
             </div>
           ) : isVideo && streamUrlOf(current) ? (
-            <video key={current.id} src={streamUrlOf(current)} poster={driveThumbUrl(current.driveId, current.id, 800, current.vaultToken)}
-              controls autoPlay playsInline className="max-w-full max-h-[86vh] shadow-2xl" />
+            videoFallback[current.id] ? (
+              <iframe key={current.id + ':drive'} src={`https://drive.google.com/file/d/${current.id}/preview`} title={current.name}
+                allow="autoplay; fullscreen" allowFullScreen className="w-[94vw] h-[72vh] rounded-2xl bg-black shadow-2xl border-0" />
+            ) : (
+            <div key={current.id} className="relative flex flex-col items-center gap-3 max-w-full">
+              <video src={streamUrlOf(current)} poster={driveThumbUrl(current.driveId, current.id, 800, current.vaultToken)}
+                controls autoPlay playsInline preload="auto" className="max-w-full max-h-[72vh] shadow-2xl"
+                onError={() => setVideoFallback(m => ({ ...m, [current.id]: true }))}
+                onLoadedMetadata={e => { if ((e.target as HTMLVideoElement).videoWidth === 0) setVideoFallback(m => ({ ...m, [current.id]: true })); }}
+                onStalled={() => setVideoStalled(m => ({ ...m, [current.id]: true }))}
+                onWaiting={() => setTimeout(() => setVideoStalled(m => ({ ...m, [current.id]: true })), 6000)}
+                onPlaying={() => setVideoStalled(m => ({ ...m, [current.id]: false }))} />
+              <button type="button" onClick={() => setVideoFallback(m => ({ ...m, [current.id]: true }))}
+                className={`rounded-full px-4 py-2 text-sm font-bold text-white active:scale-95 transition ${videoStalled[current.id] ? 'bg-gradient-to-r from-blue-600 to-violet-600 shadow-lg' : 'bg-white/15 hover:bg-white/25'}`}>
+                {videoStalled[current.id] ? 'Video not playing? Watch in Drive player' : 'Not playing? Try Drive player'}
+              </button>
+              <p className="text-white/60 text-[11px] px-6 text-center">Phone videos (HEVC) often cannot play in the browser — the Drive player converts them automatically.</p>
+            </div>
+            )
           ) : isDoc && streamUrlOf(current) ? (
             <iframe key={current.id} src={streamUrlOf(current)} title={current.name} className="w-[94vw] h-[82vh] rounded-2xl bg-white shadow-2xl" />
           ) : (

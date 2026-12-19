@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { useUploadStore, getSavedSessions } from '../../store/uploadStore';
+import { useUploadStore, getSavedSessions, dropSavedSession, clearSavedSessions } from '../../store/uploadStore';
+import { toast } from '../../store/toastStore';
 import { Pause, Play, X, Check, AlertCircle, RotateCcw } from 'lucide-react';
 import { formatSize } from '../../lib/fileUtils';
 
@@ -38,13 +39,29 @@ export function UploadManager() {
   }, [allDone, active.length, errors.length]);
 
   if ((!visible.length || hidden) && saved.length) return (
-    <div className="fixed right-4 bottom-28 md:bottom-24 z-50 glass-strong rounded-3xl p-3.5 w-[19rem] max-w-[calc(100vw-2rem)]">
-      <p className="text-sm font-extrabold">{saved.length} upload was left incomplete</p>
-      <p className="text-xs text-muted-foreground mt-1 break-all">{saved.map(x => x.name).slice(0, 3).join(', ')}</p>
-      <p className="text-xs text-muted-foreground mt-1">Select the same file again and the upload will continue from where it stopped.</p>
-      <input ref={fileRef} type="file" multiple className="hidden" onChange={e => { const fs = [...(e.target.files || [])]; fs.forEach(f => { const sv = saved.find(x => x.name === f.name && x.size === f.size); if (sv) addTasks([f], sv.driveId, sv.folderId); }); setSaved([]); }} />
-      <button className="mt-2.5 w-full rounded-full bg-gradient-to-r from-blue-600 to-violet-600 text-white text-sm font-bold py-2" onClick={() => fileRef.current?.click()}>Select file to resume</button>
-      <button className="mt-1.5 w-full text-xs text-muted-foreground" onClick={() => { localStorage.removeItem('mch-upload-sessions'); setSaved([]); }}>Dismiss</button>
+    <div className="fixed right-4 bottom-28 md:bottom-24 z-[60] glass-strong rounded-3xl p-3.5 w-[19rem] max-w-[calc(100vw-2rem)] shadow-2xl" role="alert">
+      <p className="text-sm font-extrabold">{saved.length} upload{saved.length === 1 ? '' : 's'} left incomplete</p>
+      <p className="text-xs text-muted-foreground mt-1">Tap Resume and select the same file — it continues from where it stopped, not from the start. This stays here until you resume or dismiss it.</p>
+      <div className="mt-2 space-y-1.5 max-h-40 overflow-y-auto">
+        {saved.map(x => (
+          <div key={`${x.name}-${x.size}`} className="flex items-center gap-2 rounded-2xl bg-white/45 dark:bg-white/5 px-2.5 py-2">
+            <span className="flex-1 min-w-0"><span className="block text-[12px] font-bold truncate" title={x.name}>{x.name}</span><span className="block text-[10px] text-muted-foreground">{formatSize(x.size)}</span></span>
+            <button className="shrink-0 rounded-full bg-gradient-to-r from-blue-600 to-violet-600 text-white text-[11px] font-bold px-3 py-1.5 active:scale-95" onClick={() => fileRef.current?.click()}>Resume</button>
+            <button aria-label={`Dismiss ${x.name}`} className="shrink-0 w-6 h-6 rounded-full bg-white/60 dark:bg-white/10 flex items-center justify-center" onClick={() => { dropSavedSession(x.name, x.size); setSaved(getSavedSessions()); }}><X className="w-3 h-3" /></button>
+          </div>
+        ))}
+      </div>
+      <input ref={fileRef} type="file" multiple className="hidden" onChange={e => {
+        const fs = [...(e.target.files || [])]; e.target.value = '';
+        if (!fs.length) return; // picker cancelled: keep the prompt
+        let matched = 0;
+        fs.forEach(f => { const sv = saved.find(x => x.name === f.name && x.size === f.size); if (sv) { matched++; addTasks([f], sv.driveId, sv.folderId); } });
+        if (!matched) { toast('That file does not match an incomplete upload. Select the same file to resume.', 'error'); return; }
+        toast('Resuming upload from where it stopped.', 'success');
+        setSaved(getSavedSessions());
+      }} />
+      <button className="mt-2.5 w-full rounded-full bg-gradient-to-r from-blue-600 to-violet-600 text-white text-sm font-bold py-2 active:scale-[0.98]" onClick={() => fileRef.current?.click()}>Select file{saved.length === 1 ? '' : 's'} to resume</button>
+      <button className="mt-1.5 w-full text-xs text-muted-foreground py-1" onClick={() => { clearSavedSessions(); setSaved([]); }}>Dismiss all</button>
     </div>
   );
   if (!visible.length || hidden) return null;

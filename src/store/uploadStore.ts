@@ -48,6 +48,8 @@ const LS_KEY = 'mch-upload-sessions';
 export const getSavedSessions = (): SavedSession[] => { try { return (JSON.parse(localStorage.getItem(LS_KEY) || '[]') as SavedSession[]).filter(x => Date.now() - x.savedAt < 7 * 86400000); } catch { return []; } };
 const saveSession = (x: SavedSession) => { try { localStorage.setItem(LS_KEY, JSON.stringify([...getSavedSessions().filter(y => !(y.name === x.name && y.size === x.size)), x].slice(-50))); } catch {} };
 const dropSession = (name: string, size: number) => { try { localStorage.setItem(LS_KEY, JSON.stringify(getSavedSessions().filter(y => !(y.name === name && y.size === size)))); } catch {} };
+export const dropSavedSession = dropSession;
+export const clearSavedSessions = () => { try { localStorage.removeItem(LS_KEY); } catch {} };
 
 
 // Generation guard: every resume/pause/cancel/remove/reset bumps the
@@ -389,6 +391,13 @@ if (typeof document !== 'undefined') {
     }
     useUploadStore.getState().pumpQueue();
   };
+  // Warn before refresh/close kills an active upload. The resumable
+  // session is saved, so after refresh the resume prompt can continue it.
+  window.addEventListener('beforeunload', (e) => {
+    if (useUploadStore.getState().tasks.some(t => t.status === 'uploading' || t.status === 'pending')) {
+      e.preventDefault(); (e as any).returnValue = '';
+    }
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') reviveStalled();
   });

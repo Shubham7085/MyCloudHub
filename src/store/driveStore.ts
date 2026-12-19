@@ -23,9 +23,11 @@ interface DriveState {
   syncDrive: (id: string) => Promise<void>;
 }
 
+const cachedDrives = (): Drive[] => { try { return JSON.parse(localStorage.getItem('mch-drives-cache') || '[]'); } catch { return []; } };
+
 export const useDriveStore = create<DriveState>((set, get) => ({
-  drives: [],
-  isLoading: true,
+  drives: cachedDrives(),
+  isLoading: cachedDrives().length === 0,
   error: null,
   
   fetchDrives: async () => {
@@ -35,6 +37,7 @@ export const useDriveStore = create<DriveState>((set, get) => ({
       if (res.ok) {
         const data = await res.json();
         set({ drives: data.drives });
+        try { localStorage.setItem('mch-drives-cache', JSON.stringify(data.drives)); } catch {}
       } else {
         const err = await res.json();
         set({ error: err.error || 'Failed to fetch drives' });
@@ -60,7 +63,7 @@ export const useDriveStore = create<DriveState>((set, get) => ({
     }
   },
 
-  reset: () => set({ drives: [], isLoading: true, error: null }),
+  reset: () => { try { localStorage.removeItem('mch-drives-cache'); localStorage.removeItem('mch-dashboard-cache'); } catch {} set({ drives: [], isLoading: true, error: null }); },
 
   syncDrive: async (id: string) => {
     // Optimistic status update

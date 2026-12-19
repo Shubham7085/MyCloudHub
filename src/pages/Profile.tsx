@@ -57,6 +57,7 @@ export function Profile() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { fetchDrives(); }, [fetchDrives]);
+  useEffect(() => { if (window.location.hash === '#auto-backup') setTimeout(() => document.getElementById('auto-backup')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350); }, []);
 
   const totalUsed = drives.reduce((a, d) => a + (d.used_space || 0), 0);
   const totalCap = drives.reduce((a, d) => a + (d.total_space || 0), 0);
@@ -300,7 +301,7 @@ export function Profile() {
             </div>
           </div>
 
-          <AutoBackupCard />
+          <div id="auto-backup" className="scroll-mt-24"><AutoBackupCard /></div>
 
           {/* Security */}
           <div className="glass rounded-3xl p-6 sm:p-8 shadow-sm">

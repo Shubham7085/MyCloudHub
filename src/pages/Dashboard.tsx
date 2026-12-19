@@ -14,6 +14,10 @@ import { useUploadStore } from '../store/uploadStore';
 import { useNavigate } from 'react-router-dom';
 import { getStorageCategory, getRecentFileType, isFolder, formatSize, StorageCategory, driveThumbUrl, directThumbUrl } from '../lib/fileUtils';
 import { filterByCategory, findDuplicateGroups, SmartCategoryKey } from '../lib/smartFiles';
+import { getBackupSettings } from '../lib/autoBackup';
+import { Camera } from 'lucide-react';
+
+const cachedDashboardFiles = (): DriveFile[] => { try { const d = JSON.parse(localStorage.getItem('mch-dashboard-cache') || '{}'); return Array.isArray(d.files) ? d.files : []; } catch { return []; } };
 
 interface DriveFile {
   id: string; name: string; mimeType: string; size?: string; modifiedTime: string;
@@ -30,9 +34,11 @@ export function Dashboard() {
   const firstName = user?.name?.split(' ')[0] || 'User';
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [recentFiles, setRecentFiles] = useState<DriveFile[]>([]);
-  const [filesLoading, setFilesLoading] = useState(true);
-  const [initialLoaded, setInitialLoaded] = useState(false);
+  const [recentFiles, setRecentFiles] = useState<DriveFile[]>(cachedDashboardFiles);
+  const [filesLoading, setFilesLoading] = useState(cachedDashboardFiles().length === 0);
+  const [initialLoaded, setInitialLoaded] = useState(cachedDashboardFiles().length > 0);
+  const [backup, setBackup] = useState(getBackupSettings);
+  useEffect(() => { const sync = () => setBackup(getBackupSettings()); window.addEventListener('mch-backup-settings', sync); return () => window.removeEventListener('mch-backup-settings', sync); }, []);
   const [rootFolders, setRootFolders] = useState<RootFolder[]>([]);
   const [foldersLoading, setFoldersLoading] = useState(false);
   const [previewFile, setPreviewFile] = useState<PreviewableFile | null>(null);
@@ -42,12 +48,13 @@ export function Dashboard() {
 
   const loadRecentFiles = useCallback(async () => {
     if (drives.length === 0) { setRecentFiles([]); if (!drivesLoading) { setFilesLoading(false); setInitialLoaded(true); } return; }
-    setFilesLoading(true);
+    if (recentFiles.length === 0) setFilesLoading(true);
     try {
       const res = await fetch(`/api/drives/all/all`, { credentials: 'include' });
-      if (res.ok) { const data = await res.json(); setRecentFiles(data.files || []); }
+      if (res.ok) { const data = await res.json(); setRecentFiles(data.files || []); try { localStorage.setItem('mch-dashboard-cache', JSON.stringify({ files: (data.files || []).slice(0, 2000), at: Date.now() })); } catch {} }
     } catch (err) { console.error('Failed to load recent files:', err); }
     finally { setFilesLoading(false); setInitialLoaded(true); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drives.length, drivesLoading]);
   useEffect(() => { loadRecentFiles(); }, [loadRecentFiles]);
 
@@ -146,7 +153,7 @@ export function Dashboard() {
   const latestLabel = latestFile ? new Date(latestFile).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : null;
   const completedUploads = tasks.filter(t => t.status === 'completed');
   // Never flash stale empty state (0 files / connect-drive) before first load.
-  if (!initialLoaded || filesLoading || (drivesLoading && drives.length === 0)) {
+  if ((!initialLoaded && recentFiles.length === 0) || (filesLoading && recentFiles.length === 0) || (drivesLoading && drives.length === 0 && recentFiles.length === 0)) {
     return (<div className="space-y-7 max-w-7xl mx-auto pb-4" aria-busy="true" aria-label="Loading your files">
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,11.25rem)] gap-3"><div className="space-y-2"><Skeleton className="h-4 w-24" /><Skeleton className="h-8 w-36" /><Skeleton className="h-4 w-44" /></div><Skeleton className="h-24 rounded-[1.5rem]" /></div>
       <Skeleton className="h-11 w-72 rounded-full" />
@@ -190,10 +197,21 @@ export function Dashboard() {
             <Button onClick={handleUploadClick} className="gap-2 rounded-full px-5 h-11 shadow-lg shadow-indigo-500/25 bg-gradient-to-r from-blue-600 to-violet-600 hover:opacity-95 text-white border-0"><Upload className="w-4 h-4" /> Upload</Button>
             <Button variant="secondary" onClick={handleNewFolder} className="gap-2 rounded-full px-4 h-11 glass shadow-sm"><FolderPlus className="w-4 h-4 text-blue-600" /> New Folder</Button>
             <Button variant="outline" onClick={handleConnectDrive} className="gap-2 rounded-full px-4 h-11 glass shadow-sm"><Plus className="w-4 h-4" /> Connect Drive</Button>
+            <Button variant="outline" onClick={() => navigate('/profile#auto-backup')} className="gap-2 rounded-full px-4 h-11 glass shadow-sm"><Camera className="w-4 h-4 text-blue-600" /> Auto Backup {backup.enabled ? '· On' : ''}</Button>
           </div>
         </div>
 
       </section>
+
+      {/* Auto backup — quick access from home */}
+      <button onClick={() => navigate('/profile#auto-backup')} className="w-full glass rounded-[1.5rem] p-4 flex items-center gap-3.5 text-left active:scale-[0.99] transition-transform" aria-label="Auto photo backup settings">
+        <span className="w-11 h-11 shrink-0 rounded-2xl bg-gradient-to-br from-blue-600 to-violet-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/25"><Camera className="w-5 h-5" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-extrabold text-foreground">Auto photo backup {backup.enabled ? <span className="text-emerald-600">· On</span> : <span className="text-muted-foreground">· Off</span>}</span>
+          <span className="block text-[11px] text-muted-foreground font-medium mt-0.5 truncate">{backup.enabled ? `${backup.backedCount} backed up${backup.folderName ? ` from ${backup.folderName}` : ''} — runs while the app is open` : 'Back up new photos to Drive automatically while the app is open'}</span>
+        </span>
+        <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+      </button>
 
       {/* Smart Categories */}
       <section>
