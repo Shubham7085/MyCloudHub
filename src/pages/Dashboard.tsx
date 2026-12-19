@@ -161,8 +161,8 @@ export function Dashboard() {
           </button>
           <div className="flex flex-wrap gap-2.5 w-full">
             <Button onClick={handleUploadClick} className="gap-2 rounded-full px-5 h-11 shadow-lg shadow-indigo-500/25 bg-gradient-to-r from-blue-600 to-violet-600 hover:opacity-95 text-white border-0"><Upload className="w-4 h-4" /> Upload</Button>
-            <Button variant="secondary" onClick={handleNewFolder} className="gap-2 rounded-full px-4 h-11 bg-card shadow-sm"><FolderPlus className="w-4 h-4 text-blue-600" /> New Folder</Button>
-            <Button variant="outline" onClick={handleConnectDrive} className="gap-2 rounded-full px-4 h-11 bg-card shadow-sm"><Plus className="w-4 h-4" /> Connect Drive</Button>
+            <Button variant="secondary" onClick={handleNewFolder} className="gap-2 rounded-full px-4 h-11 glass shadow-sm"><FolderPlus className="w-4 h-4 text-blue-600" /> New Folder</Button>
+            <Button variant="outline" onClick={handleConnectDrive} className="gap-2 rounded-full px-4 h-11 glass shadow-sm"><Plus className="w-4 h-4" /> Connect Drive</Button>
           </div>
         </div>
 
@@ -274,7 +274,7 @@ export function Dashboard() {
           {foldersLoading ? (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{[0,1,2,3].map(i => <Skeleton key={i} className="h-[72px] rounded-3xl" />)}</div>
           ) : rootFolders.length === 0 ? (
-            <div className="p-6 text-center text-sm text-muted-foreground bg-card rounded-3xl border border-dashed border-border">No folders yet — create one with "New Folder" above.</div>
+            <div className="p-6 text-center text-sm text-muted-foreground glass rounded-3xl border-dashed">No folders yet — create one with "New Folder" above.</div>
           ) : (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {rootFolders.map(folder => (

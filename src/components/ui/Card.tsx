@@ -9,7 +9,7 @@ export const Card = forwardRef<HTMLDivElement, MotionDivProps>(
     <motion.div
       ref={ref}
       className={cn(
-        'rounded-2xl border border-card-border bg-card text-card-foreground shadow-sm transition-shadow hover:shadow-md dark:shadow-none dark:hover:shadow-glass-dark',
+        'glass rounded-[1.6rem] text-card-foreground transition-shadow',
         className
       )}
       {...props}

@@ -64,7 +64,7 @@ export function Profile() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Left Column: Quick Actions & Avatar */}
         <div className="lg:col-span-1 space-y-6">
-          <div className="bg-card border border-border/60 rounded-3xl p-6 text-center shadow-sm">
+          <div className="glass rounded-3xl p-6 text-center shadow-sm">
             <div className="relative inline-block mb-4">
               <Avatar 
                 src={user?.avatar || `https://api.dicebear.com/7.x/notionists/svg?seed=${user?.name}&backgroundColor=transparent`}
@@ -97,7 +97,7 @@ export function Profile() {
             </div>
           )}
 
-          <div className="bg-card border border-border/60 rounded-3xl p-6 sm:p-8 shadow-sm">
+          <div className="glass rounded-3xl p-6 sm:p-8 shadow-sm">
             <h3 className="font-bold text-foreground mb-6 flex items-center gap-2 text-lg tracking-tight">
               <User className="w-5 h-5 text-blue-500" />
               Personal Information
@@ -157,7 +157,7 @@ export function Profile() {
             </form>
           </div>
 
-          <div className="bg-card border border-border/60 rounded-3xl p-6 sm:p-8 shadow-sm">
+          <div className="glass rounded-3xl p-6 sm:p-8 shadow-sm">
             <h3 className="font-bold text-foreground mb-6 flex items-center gap-2 text-lg tracking-tight">
               <Palette className="w-5 h-5 text-purple-500" />
               Appearance

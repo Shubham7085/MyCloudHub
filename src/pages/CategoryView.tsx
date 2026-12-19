@@ -125,7 +125,7 @@ export function CategoryView() {
       </div>
 
       {loading ? (
-        <div className="bg-card rounded-[1.75rem] border border-border/60 p-4 space-y-3">
+        <div className="glass rounded-[1.75rem] p-4 space-y-3">
           {[0, 1, 2, 3, 4].map(i => (
             <div key={i} className="flex items-center gap-4">
               <Skeleton className="w-14 h-14 rounded-2xl" />
@@ -135,12 +135,12 @@ export function CategoryView() {
           ))}
         </div>
       ) : error ? (
-        <div className="bg-card rounded-[1.75rem] border border-border/60 p-10 text-center space-y-3">
+        <div className="glass rounded-[1.75rem] p-10 text-center space-y-3">
           <p className="text-destructive font-semibold">{error}</p>
           <Button variant="outline" onClick={load}>Try Again</Button>
         </div>
       ) : files.length === 0 ? (
-        <div className="bg-card rounded-[1.75rem] border border-border/60 p-10 flex flex-col items-center text-center gap-2">
+        <div className="glass rounded-[1.75rem] p-10 flex flex-col items-center text-center gap-2">
           <Inbox className="w-8 h-8 text-muted-foreground" />
           <p className="font-semibold text-foreground">Is category me koi file nahi hai</p>
           <p className="text-sm text-muted-foreground">Recent files ke hisaab se yahan kuch nahi mila.</p>
@@ -148,7 +148,7 @@ export function CategoryView() {
       ) : category === 'duplicates' ? (
         <div className="space-y-4">
           {dupGroups.map(group => (
-            <section key={group.key} className="bg-card rounded-[1.75rem] border border-border/60 overflow-hidden shadow-sm">
+            <section key={group.key} className="glass rounded-[1.75rem] overflow-hidden shadow-sm">
               <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border/50">
                 <p className="font-bold text-sm text-foreground truncate">{group.name}</p>
                 <span className="text-xs font-bold bg-destructive/10 text-destructive px-2.5 py-1 rounded-full shrink-0">
@@ -163,7 +163,7 @@ export function CategoryView() {
           <p className="text-[11px] text-muted-foreground">Duplicate = ek hi naam aur ek hi size wali files. Delete karne par file Drive trash me jayegi, wapas la sakte ho.</p>
         </div>
       ) : (
-        <div className="bg-card rounded-[1.75rem] border border-border/60 overflow-hidden shadow-sm">
+        <div className="glass rounded-[1.75rem] overflow-hidden shadow-sm">
           <div className="divide-y divide-border/50">
             {files.map(f => renderRow(f, false))}
           </div>

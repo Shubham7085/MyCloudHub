@@ -95,7 +95,7 @@ export function ConnectedDrives() {
       )}
 
       {drives.length === 0 ? (
-        <div className="text-center py-20 px-4 rounded-3xl border border-dashed border-border bg-card/50">
+        <div className="text-center py-20 px-4 rounded-3xl border border-dashed border-border glass">
           <div className="mx-auto w-16 h-16 bg-muted rounded-full flex items-center justify-center mb-4 text-muted-foreground">
             <HardDrive className="w-8 h-8" />
           </div>
@@ -112,7 +112,7 @@ export function ConnectedDrives() {
           {drives.map(drive => {
             const usagePercent = drive.total_space ? (drive.used_space / drive.total_space) * 100 : 0;
             return (
-              <div key={drive.id} className="bg-card border border-border/60 rounded-3xl p-6 shadow-sm flex flex-col hover:border-blue-500/30 transition-colors">
+              <div key={drive.id} className="glass rounded-3xl p-6 shadow-sm flex flex-col hover:border-blue-500/30 transition-colors">
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex items-center gap-3">
                     {drive.avatar_url ? (
