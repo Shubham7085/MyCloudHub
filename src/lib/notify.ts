@@ -1,13 +1,44 @@
 import { toast } from '../store/toastStore';
 import { usePrefsStore } from '../store/prefsStore';
+import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
+
+// Android APK (Capacitor WebView) has no Web Notification API, so bridge to
+// native Local Notifications there. Same tag -> same numeric id, so progress
+// updates replace the previous notification instead of stacking.
+const isNative = () => { try { return Capacitor.isNativePlatform(); } catch { return false; } };
+const idForTag = (tag?: string) => {
+  if (!tag) return Math.floor(Math.random() * 2000000000) + 1;
+  let h = 0; for (let i = 0; i < tag.length; i++) h = ((h << 5) - h + tag.charCodeAt(i)) | 0;
+  return (Math.abs(h) % 2000000000) + 1;
+};
+let channelReady = false;
+async function nativeNotify(title: string, body: string, tag?: string, ongoing = false) {
+  const perm = await LocalNotifications.checkPermissions();
+  if (perm.display !== 'granted') return;
+  if (!channelReady) {
+    channelReady = true;
+    try {
+      await LocalNotifications.createChannel({ id: 'transfers', name: 'Uploads & downloads', importance: 3, visibility: 1 });
+    } catch { /* channel exists / unsupported */ }
+  }
+  await LocalNotifications.schedule({
+    notifications: [{
+      id: idForTag(tag), title, body,
+      schedule: { at: new Date(Date.now() + 100) },
+      channelId: 'transfers', ongoing, autoCancel: !ongoing,
+    }],
+  });
+}
 
 // In-app toast always; system notification only when the Profile toggle is
 // ON and the browser permission is granted. Uses the service worker
 // (registration.showNotification) so it also works when the tab is in the
 // background / installed as a PWA, with plain Notification as fallback.
-export async function notifySystem(title: string, body: string, tag?: string) {
+export async function notifySystem(title: string, body: string, tag?: string, ongoing?: boolean) {
   try {
     if (!usePrefsStore.getState().notifications) return;
+    if (isNative()) { await nativeNotify(title, body, tag, ongoing ?? (tag === 'uploads' || (tag?.startsWith('dl-') ?? false))); return; }
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     const opts = { body, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag, renotify: false, silent: true } as NotificationOptions;
     if ('serviceWorker' in navigator) {
@@ -20,10 +51,18 @@ export async function notifySystem(title: string, body: string, tag?: string) {
 
 export function notifyDone(title: string, body: string, kind: 'success' | 'error' = 'success', tag?: string) {
   toast(body, kind);
-  void notifySystem(title, body, tag);
+  void notifySystem(title, body, tag, false);
 }
 
 export async function requestNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
+  if (isNative()) {
+    try {
+      const cur = await LocalNotifications.checkPermissions();
+      if (cur.display === 'granted') return 'granted';
+      const res = await LocalNotifications.requestPermissions();
+      return res.display === 'granted' ? 'granted' : 'denied';
+    } catch { return 'denied'; }
+  }
   if (!('Notification' in window)) return 'unsupported';
   if (Notification.permission !== 'default') return Notification.permission;
   try { return await Notification.requestPermission(); } catch { return Notification.permission; }
