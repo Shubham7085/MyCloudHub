@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { X as CloseIcon, ExternalLink, File as FileIcon, ArrowLeft, ChevronLeft, ChevronRight, Download, Image as ImageIcon, Share2, Trash2, Edit2, Star, Lock } from 'lucide-react';
+import { X as CloseIcon, ExternalLink, File as FileIcon, ArrowLeft, ChevronLeft, ChevronRight, Download, Image as ImageIcon, Share2, Trash2, Edit2, Star, Lock, Play, Pause, SkipBack, SkipForward, Music, Repeat, Shuffle, FileText } from 'lucide-react';
 import { addToVault } from '../../lib/vault';
 import { toast, confirmDialog, promptDialog } from '../../store/toastStore';
 import { downloadWithNotification } from '../../lib/download';
@@ -30,6 +30,94 @@ const thumbSrcOf = (f: PreviewableFile, size: number) => directThumbUrl(f, size)
 const mediumSrcOf = (f: PreviewableFile) => thumbSrcOf(f, 1200) || streamUrlOf(f);
 const originalSrcOf = (f: PreviewableFile) =>
   needsThumbPreview(f.mimeType, f.name) ? thumbSrcOf(f, 2048) : (streamUrlOf(f) || thumbSrcOf(f, 2048));
+
+
+const fmtTime = (sec: number) => {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const m = Math.floor(sec / 60), s2 = Math.floor(sec % 60);
+  return `${m}:${String(s2).padStart(2, '0')}`;
+};
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+function AudioPlayer({ file, src, hasPrev, hasNext, onPrev, onNext }: {
+  file: PreviewableFile; src: string; hasPrev: boolean; hasNext: boolean; onPrev: () => void; onNext: (shuffle?: boolean) => void;
+}) {
+  const ref = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [speed, setSpeed] = useState(1);
+  const [repeat, setRepeat] = useState(false);
+  const [shuffle, setShuffle] = useState(false);
+  const [error, setError] = useState(false);
+  useEffect(() => { setTime(0); setDuration(0); setError(false); }, [file.id]);
+  useEffect(() => { if (ref.current) ref.current.playbackRate = speed; }, [speed, file.id]);
+  const toggle = () => { const a = ref.current; if (!a) return; if (a.paused) void a.play().catch(() => setError(true)); else a.pause(); };
+  return (
+    <div className="w-[92vw] max-w-md rounded-[2rem] bg-white/10 backdrop-blur-xl border border-white/15 shadow-2xl px-6 py-7 text-white"
+      onClick={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} onTouchEnd={e => e.stopPropagation()}>
+      <audio ref={ref} key={file.id} src={src} autoPlay preload="auto"
+        onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+        onLoadedMetadata={e => setDuration(e.currentTarget.duration || 0)}
+        onDurationChange={e => setDuration(e.currentTarget.duration || 0)}
+        onTimeUpdate={e => setTime(e.currentTarget.currentTime)}
+        onError={() => setError(true)}
+        onEnded={() => { if (repeat && ref.current) { ref.current.currentTime = 0; void ref.current.play(); } else if (hasNext) onNext(shuffle); }} />
+      <div className={`mx-auto w-28 h-28 rounded-[2rem] bg-gradient-to-br from-amber-400 via-rose-500 to-violet-600 flex items-center justify-center shadow-xl ${playing ? 'animate-pulse' : ''}`}>
+        <Music className="w-14 h-14" />
+      </div>
+      <p className="mt-5 font-bold text-center truncate">{file.name}</p>
+      <p className="text-white/60 text-xs text-center mt-1">{error ? 'Could not play this audio. Try Download or Open in Drive.' : playing ? 'Now playing' : 'Paused'}</p>
+      <input type="range" aria-label="Seek" min={0} max={duration || 0} step={0.1} value={Math.min(time, duration || 0)}
+        disabled={!duration}
+        onChange={e => { const v = Number(e.target.value); setTime(v); if (ref.current) ref.current.currentTime = v; }}
+        className="w-full mt-6 accent-violet-400 h-2 cursor-pointer disabled:opacity-40" />
+      <div className="flex justify-between text-xs text-white/70 font-mono"><span>{fmtTime(time)}</span><span>-{fmtTime(Math.max(0, duration - time))} · {fmtTime(duration)}</span></div>
+      <div className="mt-4 flex items-center justify-center gap-3">
+        <button type="button" aria-label="Shuffle" aria-pressed={shuffle} onClick={() => setShuffle(v => !v)}
+          className={`w-10 h-10 rounded-full flex items-center justify-center active:scale-95 transition ${shuffle ? 'bg-violet-500 text-white' : 'bg-white/10 text-white/80'}`}><Shuffle className="w-4.5 h-4.5" /></button>
+        <button type="button" aria-label="Previous track" disabled={!hasPrev} onClick={onPrev}
+          className="w-12 h-12 rounded-full bg-white/10 flex items-center justify-center active:scale-95 transition disabled:opacity-30"><SkipBack className="w-6 h-6" /></button>
+        <button type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={toggle}
+          className="w-16 h-16 rounded-full bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center shadow-xl active:scale-95 transition">
+          {playing ? <Pause className="w-8 h-8" /> : <Play className="w-8 h-8 ml-1" />}
+        </button>
+        <button type="button" aria-label="Next track" disabled={!hasNext} onClick={() => onNext(shuffle)}
+          className="w-12 h-12 rounded-full bg-white/10 flex items-center justify-center active:scale-95 transition disabled:opacity-30"><SkipForward className="w-6 h-6" /></button>
+        <button type="button" aria-label="Repeat" aria-pressed={repeat} onClick={() => setRepeat(v => !v)}
+          className={`w-10 h-10 rounded-full flex items-center justify-center active:scale-95 transition ${repeat ? 'bg-violet-500 text-white' : 'bg-white/10 text-white/80'}`}><Repeat className="w-4.5 h-4.5" /></button>
+      </div>
+      <div className="mt-4 flex items-center justify-center gap-1.5" aria-label="Playback speed">
+        {SPEEDS.map(v => (
+          <button key={v} type="button" onClick={() => setSpeed(v)} aria-pressed={speed === v}
+            className={`px-2.5 py-1.5 rounded-full text-xs font-bold active:scale-95 transition ${speed === v ? 'bg-white text-black' : 'bg-white/10 text-white/80'}`}>{v}×</button>
+        ))}
+      </div>
+      <p className="text-white/50 text-[11px] text-center mt-3">Next/previous jumps between audio files in this list.</p>
+    </div>
+  );
+}
+
+function TextDocViewer({ file, src }: { file: PreviewableFile; src: string }) {
+  const [text, setText] = useState('');
+  const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
+  useEffect(() => {
+    let live = true; setState('loading'); setText('');
+    fetch(src, { credentials: 'include' })
+      .then(async r => { if (!r.ok) throw new Error(); const t = await r.text(); if (live) { setText(t.slice(0, 500000)); setState('ok'); } })
+      .catch(() => { if (live) setState('error'); });
+    return () => { live = false; };
+  }, [src]);
+  return (
+    <div className="w-[94vw] max-w-3xl h-[76vh] rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col text-left"
+      onClick={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} onTouchEnd={e => e.stopPropagation()}>
+      <div className="flex items-center gap-2 px-4 py-3 border-b bg-slate-50 text-slate-800"><FileText className="w-5 h-5 text-violet-600" /><span className="font-semibold truncate text-sm">{file.name}</span></div>
+      {state === 'loading' && <p className="p-6 text-slate-500 text-sm">Loading document…</p>}
+      {state === 'error' && <p className="p-6 text-red-600 text-sm">Could not load this document. Use Download or Open in Drive below.</p>}
+      {state === 'ok' && <pre className="flex-1 overflow-auto p-4 sm:p-6 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-slate-800 font-mono">{text || '(empty file)'}</pre>}
+    </div>
+  );
+}
 
 export function FilePreviewModal({ file, files, onClose }: Props) {
   const [removed, setRemoved] = useState<Record<string,boolean>>({});
@@ -123,7 +211,17 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   const current = { ...baseCurrent, name: ov.name || baseCurrent.name, starred: ov.starred ?? baseCurrent.starred };
   const isImage = current.mimeType?.includes('image');
   const isVideo = current.mimeType?.includes('video');
-  const isDoc = /pdf|text\/|application\/json/.test(current.mimeType || '');
+  const mime = (current.mimeType || '').toLowerCase();
+  const ext = (current.name.split('.').pop() || '').toLowerCase();
+  const isAudio = mime.includes('audio') || ['mp3','m4a','aac','wav','ogg','opus','flac','amr'].includes(ext);
+  const isPdf = mime === 'application/pdf' || ext === 'pdf';
+  const isTextDoc = mime.startsWith('text/') || ['application/json','application/xml','application/javascript'].includes(mime) || ['txt','md','csv','log','json','xml','html','htm'].includes(ext);
+  const isOfficeDoc = /officedocument|msword|ms-excel|ms-powerpoint|opendocument|google-apps\.(document|spreadsheet|presentation)/.test(mime)
+    || ['doc','docx','xls','xlsx','ppt','pptx','odt','ods','odp','rtf'].includes(ext);
+  const isDoc = isPdf || isTextDoc || isOfficeDoc;
+  const audioIndexes = list.map((f, i) => (f.mimeType?.includes('audio') || ['mp3','m4a','aac','wav','ogg','opus','flac','amr'].includes((f.name.split('.').pop() || '').toLowerCase())) ? i : -1).filter(i => i >= 0);
+  const prevAudio = [...audioIndexes].reverse().find(i => i < index);
+  const nextAudio = audioIndexes.find(i => i > index);
   const mode = videoMode[current.id] || 'original';
   const driveEmail = drives.find(d => d.id === current.driveId)?.email;
   const drivePreviewUrl = `https://drive.google.com/file/d/${current.id}/preview${driveEmail ? `?authuser=${encodeURIComponent(driveEmail)}` : ''}`;
@@ -309,8 +407,27 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
               <p className="text-white/60 text-[11px] px-6 text-center">{mode === 'compat' ? 'Compatible player uses Google’s converted copy when available.' : 'Phone videos (HEVC) may need the compatible player.'}</p>
             </div>
             )
-          ) : isDoc && streamUrlOf(current) ? (
-            <iframe key={current.id} src={streamUrlOf(current)} title={current.name} className="w-[94vw] h-[82vh] rounded-2xl bg-white shadow-2xl" />
+          ) : isAudio && streamUrlOf(current) ? (
+            <AudioPlayer file={current} src={streamUrlOf(current)!}
+              hasPrev={prevAudio !== undefined} hasNext={nextAudio !== undefined}
+              onPrev={() => prevAudio !== undefined && setIndex(prevAudio)}
+              onNext={(shuffle) => { if (shuffle && audioIndexes.length > 1) { const pool = audioIndexes.filter(i => i !== index); setIndex(pool[Math.floor(Math.random() * pool.length)]); } else if (nextAudio !== undefined) setIndex(nextAudio); }} />
+          ) : isPdf && streamUrlOf(current) ? (
+            <div key={current.id} className="flex flex-col items-center gap-2" onClick={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} onTouchEnd={e => e.stopPropagation()}>
+              <iframe src={streamUrlOf(current)} title={current.name} className="w-[94vw] max-w-3xl h-[76vh] rounded-2xl bg-white shadow-2xl" />
+              <p className="text-white/60 text-[11px] px-6 text-center">PDF not loading? Use Download or Open in Drive below.</p>
+            </div>
+          ) : isTextDoc && streamUrlOf(current) ? (
+            <TextDocViewer file={current} src={streamUrlOf(current)!} />
+          ) : isOfficeDoc ? (
+            <div key={current.id} className="flex flex-col items-center gap-3" onClick={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} onTouchEnd={e => e.stopPropagation()}>
+              <iframe src={drivePreviewUrl} title={current.name} allow="fullscreen" allowFullScreen className="w-[94vw] max-w-3xl h-[72vh] rounded-2xl bg-white shadow-2xl border-0" />
+              <div className="flex flex-wrap justify-center gap-2 px-4">
+                {current.webViewLink && <button type="button" onClick={() => window.open(current.webViewLink, '_blank')}
+                  className="rounded-full px-4 py-2 text-sm font-bold text-white bg-gradient-to-r from-blue-600 to-violet-600 active:scale-95 transition">Open in Google Drive</button>}
+              </div>
+              <p className="text-white/60 text-[11px] px-6 text-center">Word/Excel/PowerPoint preview uses Google Drive. If it stays blank, that Google account may not be signed in here — use Open in Google Drive or Download.</p>
+            </div>
           ) : (
             <div className="flex flex-col items-center gap-4 text-white/80 px-6 text-center">
               <FileIcon className="w-16 h-16" /><p>Preview isn't available for this file type.</p>

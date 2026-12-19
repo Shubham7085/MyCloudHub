@@ -57,6 +57,7 @@ export const clearSavedSessions = () => { try { localStorage.removeItem(LS_KEY);
 // await (session fetch, offset query, chunk, retry sleep) sees a stale
 // generation and stops instead of double-uploading or flipping status.
 const generations = new Map<string, number>();
+const speedSamples = new Map<string, { bytes: number; at: number }>();
 const bumpGen = (id: string) => { const g = (generations.get(id) || 0) + 1; generations.set(id, g); return g; };
 const isStale = (id: string, gen: number) => generations.get(id) !== gen;
 
@@ -138,11 +139,18 @@ export const useUploadStore = create<UploadState>((set, get) => ({
   },
 
   pumpQueue: () => {
-    const tasks = get().tasks;
-    const uploading = tasks.filter(t => t.status === 'uploading').length;
-    const slots = UPLOAD_CONCURRENCY - uploading;
-    if (slots <= 0) return;
-    tasks.filter(t => t.status === 'pending').slice(0, slots).forEach(t => { void get().resumeTask(t.id); });
+    // Adaptive parallelism: many small files in parallel is fast, but
+    // several huge files at once split the same uplink and every one
+    // crawls (and looks like speed keeps dropping). Cap concurrent
+    // large files at 2; small files can still fill up to 4 slots.
+    const LARGE = 50 * 1024 * 1024;
+    let uploading = get().tasks.filter(t => t.status === 'uploading');
+    for (const t of get().tasks.filter(t => t.status === 'pending')) {
+      if (uploading.length >= UPLOAD_CONCURRENCY) break;
+      if (t.totalBytes >= LARGE && uploading.filter(x => x.totalBytes >= LARGE).length >= 2) continue;
+      uploading = [...uploading, t];
+      void get().resumeTask(t.id);
+    }
   },
 
   removeTask: (id) => {
@@ -234,10 +242,15 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         return;
       }
 
-      // Chunked resumable upload (8 MB chunks): if the tab/app is frozen
-      // in the background or the network drops, we ask Google for the
-      // current offset and continue from there instead of starting over.
-      const CHUNK = 8 * 1024 * 1024;
+      // Chunked resumable upload with ADAPTIVE chunk size: start at
+      // 8 MB, grow up to 64 MB while chunks complete quickly (fewer
+      // round-trip gaps between chunks = sustained speed on fast
+      // links), shrink back on slow/failed chunks. All sizes are
+      // multiples of 256 KB as Drive requires. If the tab/app is
+      // frozen or the network drops, we ask Google for the current
+      // offset and continue from there instead of starting over.
+      let chunkSize = 8 * 1024 * 1024;
+      const MIN_CHUNK = 4 * 1024 * 1024, MAX_CHUNK = 64 * 1024 * 1024;
       const queryOffset = async (): Promise<number | 'done'> => {
         try {
           const q = await fetch(uploadUrl!, { method: 'PUT', headers: { 'Content-Range': `bytes */${task.file.size}` } });
@@ -260,14 +273,23 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         if (isStale(id, gen)) return;
         const current = get().tasks.find(t => t.id === id);
         if (!current || current.pausedByUser || current.status === 'paused' || current.status === 'canceled') return;
-        const endByte = Math.min(offset + CHUNK, task.file.size);
+        const endByte = Math.min(offset + chunkSize, task.file.size);
+        const chunkStartedAt = Date.now();
+        let lastUiAt = 0;
         const result = await new Promise<{ ok: boolean; status: number; body: string }>((resolve) => {
           const xhr = new XMLHttpRequest();
           set(state => ({ tasks: state.tasks.map(t => t.id === id ? { ...t, xhr, startTime: t.startTime || Date.now(), lastProgressAt: Date.now() } : t) }));
           xhr.open('PUT', uploadUrl!, true);
           xhr.setRequestHeader('Content-Range', `bytes ${offset}-${endByte - 1}/${task.file.size}`);
           xhr.upload.onprogress = (event) => {
-            if (event.lengthComputable && !isStale(id, gen)) get().updateTaskProgress(id, offset + event.loaded);
+            // Throttle UI/state updates to ~4/sec: a state update per
+            // progress event re-renders the whole task list and steals
+            // main-thread time from the upload itself on big batches.
+            const now = Date.now();
+            if (event.lengthComputable && !isStale(id, gen) && (now - lastUiAt >= 250 || event.loaded >= endByte - offset)) {
+              lastUiAt = now;
+              get().updateTaskProgress(id, offset + event.loaded);
+            }
           };
           xhr.onload = () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, body: xhr.responseText || '' });
           xhr.onerror = () => resolve({ ok: false, status: 0, body: '' });
@@ -279,6 +301,11 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         if (!after || after.pausedByUser || after.status === 'paused' || after.status === 'canceled') return;
         if (result.ok || result.status === 308) {
           failures = 0;
+          // Grow chunk when it flew, shrink when it crawled.
+          const chunkSecs = Math.max(0.1, (Date.now() - chunkStartedAt) / 1000);
+          const chunkRate = (endByte - offset) / chunkSecs;
+          if (chunkSecs < 4 && chunkSize < MAX_CHUNK) chunkSize = Math.min(MAX_CHUNK, chunkSize * 2);
+          else if (chunkRate < 512 * 1024 && chunkSize > MIN_CHUNK) chunkSize = Math.max(MIN_CHUNK, chunkSize / 2);
           if (result.ok && endByte >= task.file.size) {
             get().updateTaskProgress(id, task.file.size);
             get().setTaskStatus(id, 'completed');
@@ -291,6 +318,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         }
         // Network error / frozen tab / 5xx: re-sync offset with Google and retry.
         failures++;
+        chunkSize = Math.max(MIN_CHUNK, chunkSize / 2);
         if (failures > 8) { get().setTaskStatus(id, 'error', 'Network error — tap resume to continue'); return; }
         await new Promise(r => setTimeout(r, Math.min(15000, 1000 * failures)));
         if (isStale(id, gen)) return;
@@ -328,14 +356,21 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         if (t.id === id) {
           const progress = t.totalBytes > 0 ? Math.min(100, Math.round((uploadedBytes / t.totalBytes) * 100)) : 100;
           const now = Date.now();
-          // Instant speed from the last progress event (not whole-session
-          // average), smoothed so the number does not jump around.
-          const dt = (now - (t.lastProgressAt || now)) / 1000;
-          const db = uploadedBytes - t.uploadedBytes;
+          // Speed from a proper sampling window (>=0.5s). The sample
+          // point only advances when a speed is actually computed —
+          // previously every tiny progress event reset the clock while
+          // bytes kept moving, so displayed speed kept sagging even
+          // when the real upload rate was steady.
           let speed = t.speed;
-          if (dt >= 0.25 && db >= 0) {
-            const instant = db / dt;
-            speed = speed ? speed * 0.6 + instant * 0.4 : instant;
+          const sample = speedSamples.get(id);
+          if (!sample || uploadedBytes < sample.bytes) speedSamples.set(id, { bytes: uploadedBytes, at: now });
+          else {
+            const dt = (now - sample.at) / 1000;
+            if (dt >= 0.5) {
+              const instant = (uploadedBytes - sample.bytes) / dt;
+              speed = speed ? speed * 0.5 + instant * 0.5 : instant;
+              speedSamples.set(id, { bytes: uploadedBytes, at: now });
+            }
           }
           const eta = speed && speed > 0 ? (t.totalBytes - uploadedBytes) / speed : t.eta;
           return { ...t, uploadedBytes, progress, speed, eta, lastProgressAt: now };
