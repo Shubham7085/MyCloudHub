@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { X as CloseIcon, ExternalLink, File as FileIcon, ArrowLeft, ChevronLeft, ChevronRight, Download, Image as ImageIcon } from 'lucide-react';
 import { useEffect, useRef, useState, useCallback, type TouchEvent as ReactTouchEvent } from 'react';
 import { Button } from '../ui/Button';
-import { needsThumbPreview, driveThumbUrl, formatSize, formatDate } from '../../lib/fileUtils';
+import { needsThumbPreview, driveThumbUrl, directThumbUrl, formatSize, formatDate } from '../../lib/fileUtils';
 
 export interface PreviewableFile {
   id: string; name: string; mimeType?: string; size?: string;
@@ -14,9 +14,8 @@ const streamUrlOf = (f: PreviewableFile) => f.driveId ? `/api/drives/${f.driveId
 // Progressive loading: instant small thumbnail (already cached from list),
 // then a ~1600px medium preview. The original (often 12-17MB PNG) loads
 // only on HD tap or deep zoom - never just to open the viewer.
-const thumbSrcOf = (f: PreviewableFile, size: number) =>
-  driveThumbUrl(f.driveId, f.id, size) || f.thumbnailLink?.replace(/=s\d+(-c)?$/, `=s${size}`);
-const mediumSrcOf = (f: PreviewableFile) => thumbSrcOf(f, 1600) || streamUrlOf(f);
+const thumbSrcOf = (f: PreviewableFile, size: number) => directThumbUrl(f, size);
+const mediumSrcOf = (f: PreviewableFile) => thumbSrcOf(f, 1200) || streamUrlOf(f);
 const originalSrcOf = (f: PreviewableFile) =>
   needsThumbPreview(f.mimeType, f.name) ? thumbSrcOf(f, 2048) : (streamUrlOf(f) || thumbSrcOf(f, 2048));
 
@@ -67,7 +66,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
 
   // Preload neighbours so swipe feels instant.
   useEffect(() => {
-    [index - 1, index + 1].forEach(i => {
+    [index - 2, index - 1, index + 1, index + 2].forEach(i => {
       const f = list[i];
       if (f?.mimeType?.includes('image')) { const img = new Image(); img.src = mediumSrcOf(f) || ''; }
     });
@@ -149,7 +148,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
             <div key={current.id} className="relative flex items-center justify-center max-w-full max-h-[86vh]" style={{ transform: `scale(${zoom})` }}>
               {blurSrc && !loaded[current.id + (wantOriginal ? ':hd' : ':med')] && (
                 <img src={blurSrc} alt="" aria-hidden draggable={false} referrerPolicy="no-referrer"
-                  className="max-w-full max-h-[86vh] object-contain blur-md scale-[1.02] opacity-90" />
+                  className="max-w-full max-h-[86vh] object-contain blur-sm opacity-80" />
               )}
               <motion.img initial={{ opacity: 0 }} animate={{ opacity: loaded[current.id + (wantOriginal ? ':hd' : ':med')] ? 1 : 0 }} transition={{ duration: 0.25 }}
                 src={imgSrc} alt={current.name} draggable={false} referrerPolicy="no-referrer" decoding="async"
@@ -157,7 +156,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
                 onError={() => setFailed(f => ({ ...f, [current.id]: true }))}
                 className={`${blurSrc && !loaded[current.id + (wantOriginal ? ':hd' : ':med')] ? 'absolute inset-0 m-auto' : ''} max-w-full max-h-[86vh] object-contain shadow-2xl`} />
               {!loaded[current.id + (wantOriginal ? ':hd' : ':med')] && (
-                <span className="absolute bottom-3 left-1/2 -translate-x-1/2 text-white/90 text-xs bg-black/50 rounded-full px-3 py-1 backdrop-blur">{wantOriginal ? 'HD load ho raha hai…' : 'Photo load ho rahi hai…'}</span>
+                <span className="absolute bottom-3 left-1/2 -translate-x-1/2 text-white/90 text-xs bg-black/50 rounded-full px-3 py-1 backdrop-blur">{wantOriginal ? 'Loading HD…' : 'Loading photo…'}</span>
               )}
             </div>
           ) : isVideo && streamUrlOf(current) ? (

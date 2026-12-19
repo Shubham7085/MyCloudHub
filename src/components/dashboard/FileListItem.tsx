@@ -1,10 +1,10 @@
 import { MoreVertical, Folder } from 'lucide-react';
-import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl } from '../../lib/fileUtils';
+import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl, directThumbUrl } from '../../lib/fileUtils';
 
 export function FileListItem({ file, driveId, onClick, onActions }: {
   file: any; driveId?: string; onClick: () => void; onActions: () => void;
 }) {
-  const thumb = driveThumbUrl(driveId || file.driveId, file.id, 300) || file.thumbnailLink;
+  const thumb = directThumbUrl({...file, driveId: driveId || file.driveId}, 300);
   const showThumb = thumb && (file.mimeType?.includes('image') || file.mimeType?.includes('video'));
   return (
     <div onClick={onClick} className="glass rounded-[1.4rem] px-3 py-2.5 flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-transform h-full">

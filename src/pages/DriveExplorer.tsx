@@ -50,7 +50,7 @@ interface Breadcrumb {
 }
 
 import { FileActionModal } from '../components/dashboard/FileActionModal';
-import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl } from '../lib/fileUtils';
+import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl, directThumbUrl } from '../lib/fileUtils';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
 import { FileListItem } from '../components/dashboard/FileListItem';
 import { AnimatePresence, motion } from 'motion/react';
@@ -460,7 +460,7 @@ export function DriveExplorer() {
                 >
                   <div className="relative aspect-[4/3] bg-muted/30 flex items-center justify-center overflow-hidden border-b border-border/30">
                     {file.thumbnailLink ? (
-                      <img src={driveThumbUrl(driveId, file.id, 400) || file.thumbnailLink} referrerPolicy="no-referrer" loading="lazy" onError={(e:any)=>{e.currentTarget.style.display='none';}} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                      <img src={directThumbUrl({...file, driveId}, 400)} referrerPolicy="no-referrer" loading="lazy" onError={(e:any)=>{e.currentTarget.style.display='none';}} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                     ) : (
                       <div className="transform group-hover:scale-110 transition-transform duration-300">
                         {getFileIcon(file.mimeType)}

@@ -64,7 +64,7 @@ router.post('/register/verify', rateLimit({windowMs:3600000,max:20,keyByEmail:tr
     if((d.attempts||0) >= 5){ await ref.delete(); return res.status(429).json({error:'Too many incorrect OTP attempts — request a new OTP.'}); }
     const ok = crypto.timingSafeEqual(Buffer.from(otpHash(email,otp)), Buffer.from(String(d.otp_hash||'')));
     if(!ok){ await ref.update({attempts:(d.attempts||0)+1});
-      return res.status(400).json({error:`Galat OTP. ${4-(d.attempts||0)} try bache hain.`}); }
+      return res.status(400).json({error:`Incorrect OTP. ${4-(d.attempts||0)} attempts left.`}); }
     const hashedPassword = await bcrypt.hash(password,10);
     const newUserRef = db.collection('users').doc();
     const newUser:any = { id:newUserRef.id, name, email, password_hash:hashedPassword,

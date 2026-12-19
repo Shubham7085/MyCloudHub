@@ -95,7 +95,7 @@ export function UploadManager() {
                 </div>
               ))}
             </div>
-            {visible.length > 50 && <p className="mt-2 text-[11px] font-bold text-muted-foreground">+{visible.length - 50} aur files in queue hain</p>}
+            {visible.length > 50 && <p className="mt-2 text-[11px] font-bold text-muted-foreground">+{visible.length - 50} more files in queue</p>}
             {!allDone && speed > 0 && (
               <p className="mt-2.5 text-[11px] font-bold text-blue-600">{formatSize(speed)}/s · {fmtTime(eta)} · {formatSize(uploadedBytes)} of {formatSize(totalBytes)}</p>
             )}

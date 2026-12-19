@@ -1,6 +1,6 @@
 /* MyCloudHub service worker: app-shell cache only.
    NEVER caches /api/, auth, Drive files, thumbnails or streams. */
-const CACHE = 'mycloudhub-shell-v1';
+const CACHE = 'mycloudhub-shell-v2';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.png', '/logo-icon.png', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

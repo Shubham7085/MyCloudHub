@@ -6,7 +6,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { Folder, File as FileIcon, ImageIcon, Video, Music, Archive, FileText, ArrowUpDown, MoreVertical, HardDrive, Trash2, Clock, Star, Users, LayoutGrid, List as ListIcon } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Avatar } from '../components/ui/Avatar';
-import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl } from '../lib/fileUtils';
+import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl, directThumbUrl } from '../lib/fileUtils';
 import { FileActionModal } from '../components/dashboard/FileActionModal';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
 import { BackButton } from '../components/ui/BackButton';
@@ -131,7 +131,7 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
                   <div key={`${file.driveId}-${file.id}`} onClick={() => handleFileClick(file)} className="glass rounded-[1.4rem] overflow-hidden cursor-pointer active:scale-[0.98] transition-transform">
                     <div className="aspect-[4/3] bg-muted/30 flex items-center justify-center overflow-hidden">
                       {(file.mimeType?.includes('image') || file.mimeType?.includes('video')) ? (
-                        <img src={driveThumbUrl(file.driveId, file.id, 400) || file.thumbnailLink} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e:any)=>{e.currentTarget.style.display='none';}} className="w-full h-full object-cover" />
+                        <img src={directThumbUrl(file, 400)} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e:any)=>{e.currentTarget.style.display='none';}} className="w-full h-full object-cover" />
                       ) : getFileIcon(file.mimeType)}
                     </div>
                     <div className="p-3">

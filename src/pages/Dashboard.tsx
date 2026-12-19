@@ -11,7 +11,7 @@ import { useAuthStore } from '../store/authStore';
 import { useDriveStore } from '../store/driveStore';
 import { useUploadStore } from '../store/uploadStore';
 import { useNavigate } from 'react-router-dom';
-import { getStorageCategory, getRecentFileType, isFolder, formatSize, StorageCategory, driveThumbUrl } from '../lib/fileUtils';
+import { getStorageCategory, getRecentFileType, isFolder, formatSize, StorageCategory, driveThumbUrl, directThumbUrl } from '../lib/fileUtils';
 import { filterByCategory, findDuplicateGroups, SmartCategoryKey } from '../lib/smartFiles';
 
 interface DriveFile {
@@ -265,7 +265,7 @@ export function Dashboard() {
               {recentFiles.slice(0, 8).map(file => (
                 <RecentFileItem key={`${file.driveId}-${file.id}`} name={file.name} size={file.size ? parseInt(file.size, 10) : 0}
                   modifiedAt={new Date(file.modifiedTime)} type={getRecentFileType(file.mimeType)} driveName={file.driveName}
-                  thumbnailUrl={driveThumbUrl(file.driveId, file.id, 300) || file.thumbnailLink} onClick={() => handleRecentFileClick(file)} />
+                  thumbnailUrl={directThumbUrl(file, 300)} onClick={() => handleRecentFileClick(file)} />
               ))}
             </div>
           ))}

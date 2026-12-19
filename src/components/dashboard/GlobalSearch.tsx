@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Search, File, Folder, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { FilePreviewModal, PreviewableFile } from './FilePreviewModal';
-import { driveThumbUrl, isFolder } from '../../lib/fileUtils';
+import { driveThumbUrl, directThumbUrl, isFolder } from '../../lib/fileUtils';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 
@@ -116,8 +116,8 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                         else setPreviewFile(result);
                       }}
                     >
-                      {(result.mimeType?.includes('image') || result.mimeType?.includes('video')) && driveThumbUrl(result.driveId, result.id, 200) ? (
-                        <img src={driveThumbUrl(result.driveId, result.id, 200)} alt="" loading="lazy" referrerPolicy="no-referrer"
+                      {(result.mimeType?.includes('image') || result.mimeType?.includes('video')) && directThumbUrl(result, 200) ? (
+                        <img src={directThumbUrl(result, 200)} alt="" loading="lazy" referrerPolicy="no-referrer"
                           onError={(e:any)=>{e.currentTarget.style.display='none';}}
                           className="w-12 h-12 rounded-xl object-cover shrink-0" />
                       ) : (
