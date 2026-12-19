@@ -777,6 +777,8 @@ router.get('/:id/files/:fileId/thumbnail', requireAuth, async (req: AuthRequest,
 });
 
 
+const CRC_TABLE = (() => { const t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } return t; })();
+const crc32 = (buf: Buffer) => { let c = -1; for (let i = 0; i < buf.length; i++) c = (c >>> 8) ^ CRC_TABLE[(c ^ buf[i]) & 0xff]; return (c ^ -1) >>> 0; };
 // ---- Share links (expiry + optional password) ----
 const hashPw = (pw: string, salt: string) => crypto.createHash('sha256').update(salt + ':' + pw).digest('hex');
 router.post('/:id/files/:fileId/share', requireAuth, async (req: AuthRequest, res) => {
@@ -805,27 +807,172 @@ async function loadShare(req: express.Request, res: express.Response) {
   }
   return sh;
 }
-router.post('/share/:token', rateLimit({ windowMs: 600000, max: 30 }), async (req, res) => {
-  const sh = await loadShare(req, res); if (!sh) return;
-  res.json({ name: sh.name, expiresAt: sh.expiresAt });
-});
-router.post('/share/:token/download', rateLimit({ windowMs: 600000, max: 30 }), async (req, res) => {
-  const sh = await loadShare(req, res); if (!sh) return;
+const sharePreviewToken = (token: string) => {
+  const exp = Date.now() + 3600000;
+  const sig = crypto.createHmac('sha256', JWT_SECRET).update(`share-preview:${sha256(token)}:${exp}`).digest('base64url');
+  return `${exp}.${sig}`;
+};
+const validSharePreviewToken = (token: string, pt: string) => {
+  const [exp, sig] = String(pt || '').split('.');
+  if (!exp || !sig || Number(exp) < Date.now()) return false;
+  const expected = crypto.createHmac('sha256', JWT_SECRET).update(`share-preview:${sha256(token)}:${exp}`).digest('base64url');
+  return sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+};
+async function shareDrive(sh: any) {
   const driveDoc = await db.collection('drives').doc(sh.driveId).get();
-  if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
+  if (!driveDoc.exists) return null;
+  return google.drive({ version: 'v3', auth: getDriveAuth({} as any, driveDoc, driveDoc.data()!) });
+}
+// A shared file must be the shared file itself, or (for a shared folder) a
+// direct child of that folder. Nothing else is reachable through the link.
+async function resolveSharedFile(drive: any, sh: any, requestedId?: string) {
+  const meta = await drive.files.get({ fileId: sh.fileId, fields: 'id,name,mimeType,size,modifiedTime,thumbnailLink' });
+  const isFolder = meta.data.mimeType === 'application/vnd.google-apps.folder';
+  if (!requestedId || requestedId === sh.fileId) return { meta: meta.data, isFolder };
+  if (!isFolder) return null;
+  const child = await drive.files.get({ fileId: requestedId, fields: 'id,name,mimeType,size,modifiedTime,thumbnailLink,parents' });
+  if (!(child.data.parents || []).includes(sh.fileId)) return null;
+  return { meta: child.data, isFolder: false };
+}
+router.post('/share/:token', rateLimit({ windowMs: 600000, max: 60 }), async (req, res) => {
+  const sh = await loadShare(req, res); if (!sh) return;
   try {
-    const drive = google.drive({ version: 'v3', auth: getDriveAuth(req, driveDoc, driveDoc.data()!) });
-    const meta = await drive.files.get({ fileId: sh.fileId, fields: 'name,mimeType,size' });
-    res.setHeader('Content-Type', meta.data.mimeType || 'application/octet-stream');
-    res.setHeader('Content-Disposition', contentDisposition(meta.data.name || sh.name));
-    const r = await drive.files.get({ fileId: sh.fileId, alt: 'media' }, { responseType: 'stream' });
+    const drive = await shareDrive(sh);
+    if (!drive) return res.status(404).json({ error: 'Drive not found' });
+    const resolved = await resolveSharedFile(drive, sh);
+    if (!resolved) return res.status(404).json({ error: 'File not found' });
+    const { meta, isFolder } = resolved;
+    let files: any[] = [];
+    if (isFolder) {
+      const list = await drive.files.list({
+        q: `'${sh.fileId}' in parents and trashed = false`,
+        fields: 'files(id,name,mimeType,size,modifiedTime,thumbnailLink)', pageSize: 200,
+        orderBy: 'folder,name',
+      });
+      files = (list.data.files || []).map((f: any) => ({
+        id: f.id, name: f.name, mimeType: f.mimeType, size: Number(f.size || 0),
+        modifiedTime: f.modifiedTime, isFolder: f.mimeType === 'application/vnd.google-apps.folder',
+        hasThumbnail: !!f.thumbnailLink,
+      }));
+    }
+    res.json({
+      name: meta.name || sh.name, expiresAt: sh.expiresAt, isFolder,
+      mimeType: meta.mimeType, size: Number(meta.size || 0), modifiedTime: meta.modifiedTime,
+      hasThumbnail: !!meta.thumbnailLink, files,
+      previewToken: sharePreviewToken(String(req.params.token)),
+    });
+  } catch (e) { console.error('share meta', e); res.status(500).json({ error: 'Could not open this link' }); }
+});
+async function loadShareForPreview(req: express.Request, res: express.Response) {
+  // Preview GETs (img/video src) cannot POST a password, so they use the
+  // short-lived signed preview token issued after password verification.
+  const doc = await db.collection('shareLinks').doc(sha256(String(req.params.token || ''))).get();
+  if (!doc.exists) { res.status(404).json({ error: 'Link not found or no longer active' }); return null; }
+  const sh: any = doc.data();
+  if (new Date(sh.expiresAt).getTime() < Date.now()) { res.status(410).json({ error: 'This link has expired' }); return null; }
+  if (sh.pwHash && !validSharePreviewToken(String(req.params.token), String(req.query.pt || ''))) {
+    res.status(401).json({ error: 'Password required', needsPassword: true }); return null;
+  }
+  return sh;
+}
+router.get('/share/:token/preview', rateLimit({ windowMs: 600000, max: 300 }), async (req, res) => {
+  const sh = await loadShareForPreview(req, res); if (!sh) return;
+  try {
+    const drive = await shareDrive(sh);
+    if (!drive) return res.status(404).json({ error: 'Drive not found' });
+    const resolved = await resolveSharedFile(drive, sh, String(req.query.f || '') || undefined);
+    if (!resolved || resolved.isFolder) return res.status(404).json({ error: 'File not found' });
+    const mime = resolved.meta.mimeType || 'application/octet-stream';
+    if (mime.includes('application/vnd.google-apps.')) return res.status(400).json({ error: 'Preview is not available for this file type' });
+    const safeInline = (/^(image\/(?!svg\+xml)|video\/|audio\/|text\/plain)/.test(mime) || mime === 'application/pdf');
+    res.setHeader('Content-Type', safeInline ? mime : 'application/octet-stream');
+    res.setHeader('Content-Disposition', contentDisposition(resolved.meta.name || sh.name, safeInline));
+    res.setHeader('Content-Security-Policy', 'sandbox');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    const range = req.headers.range;
+    const r = await drive.files.get(
+      { fileId: resolved.meta.id, alt: 'media' },
+      { responseType: 'stream', headers: range ? { Range: range } : {} }
+    );
+    res.status((r as any).status || 200);
+    for (const h of ['content-range', 'content-length', 'accept-ranges']) {
+      const v = (r.headers as any)?.[h]; if (v) res.setHeader(h, v as string);
+    }
+    r.data.on('error', () => { if (!res.headersSent) res.status(500).end(); else res.end(); }).pipe(res);
+  } catch (e) { console.error('share preview', e); if (!res.headersSent) res.status(500).json({ error: 'Preview failed' }); }
+});
+router.get('/share/:token/thumb', rateLimit({ windowMs: 600000, max: 300 }), async (req, res) => {
+  const sh = await loadShareForPreview(req, res); if (!sh) return;
+  try {
+    const drive = await shareDrive(sh);
+    if (!drive) return res.status(404).json({ error: 'Drive not found' });
+    const resolved = await resolveSharedFile(drive, sh, String(req.query.f || '') || undefined);
+    const link = resolved?.meta?.thumbnailLink;
+    if (!link) return res.status(404).json({ error: 'No thumbnail available' });
+    const size = Math.min(1024, Math.max(64, parseInt(String(req.query.size || '400'), 10) || 400));
+    const url = String(link).replace(/=s\d+(-c)?$/, `=s${size}`);
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || !/(^|\.)googleusercontent\.com$/.test(parsed.hostname)) return res.status(502).json({ error: 'Invalid thumbnail host' });
+    const upstream = await fetch(url);
+    if (!upstream.ok) return res.status(502).json({ error: 'Thumbnail fetch failed' });
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'image/jpeg');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Content-Length', String(buf.length));
+    res.send(buf);
+  } catch (e) { console.error('share thumb', e); if (!res.headersSent) res.status(500).json({ error: 'Thumbnail failed' }); }
+});
+router.post('/share/:token/download', rateLimit({ windowMs: 600000, max: 60 }), async (req, res) => {
+  const sh = await loadShare(req, res); if (!sh) return;
+  try {
+    const drive = await shareDrive(sh);
+    if (!drive) return res.status(404).json({ error: 'Drive not found' });
+    const resolved = await resolveSharedFile(drive, sh, String(req.body?.fileId || '') || undefined);
+    if (!resolved) return res.status(404).json({ error: 'File not found' });
+    if (resolved.isFolder) {
+      // Shared folder, no specific file: download everything as ZIP.
+      const list = await drive.files.list({ q: `'${sh.fileId}' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'`, fields: 'files(id,name,size,mimeType)', pageSize: 200 });
+      const files = (list.data.files || []).filter((f: any) => !String(f.mimeType).includes('google-apps')).slice(0, 200);
+      const total = files.reduce((a: number, f: any) => a + Number(f.size || 0), 0);
+      if (!files.length) return res.status(404).json({ error: 'Folder is empty' });
+      if (total > 500 * 1024 * 1024) return res.status(413).json({ error: 'Folder is larger than 500 MB — download files one by one' });
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', contentDisposition(`${resolved.meta.name || 'folder'}.zip`));
+      const central: Buffer[] = []; let offset = 0;
+      for (const f of files) {
+        const r = await drive.files.get({ fileId: f.id!, alt: 'media' }, { responseType: 'arraybuffer' });
+        const data = Buffer.from(r.data as ArrayBuffer);
+        const name = Buffer.from(String(f.name || 'file').replace(/[\\/:*?"<>|]/g, '_'));
+        const crc = crc32(data);
+        const local = Buffer.alloc(30);
+        local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6);
+        local.writeUInt32LE(crc, 14); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22);
+        local.writeUInt16LE(name.length, 26);
+        res.write(local); res.write(name); res.write(data);
+        const cen = Buffer.alloc(46);
+        cen.writeUInt32LE(0x02014b50, 0); cen.writeUInt16LE(20, 4); cen.writeUInt16LE(20, 6); cen.writeUInt16LE(0x0800, 8);
+        cen.writeUInt32LE(crc, 16); cen.writeUInt32LE(data.length, 20); cen.writeUInt32LE(data.length, 24);
+        cen.writeUInt16LE(name.length, 28); cen.writeUInt32LE(offset, 42);
+        central.push(cen, name);
+        offset += 30 + name.length + data.length;
+      }
+      const cenBuf = Buffer.concat(central);
+      const end = Buffer.alloc(22);
+      end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+      end.writeUInt32LE(cenBuf.length, 12); end.writeUInt32LE(offset, 16);
+      res.write(cenBuf); res.end(end);
+      return;
+    }
+    res.setHeader('Content-Type', resolved.meta.mimeType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', contentDisposition(resolved.meta.name || sh.name));
+    const r = await drive.files.get({ fileId: resolved.meta.id, alt: 'media' }, { responseType: 'stream' });
     r.data.on('error', () => { if (!res.headersSent) res.status(500).end(); }).pipe(res);
   } catch (e) { console.error('share download', e); if (!res.headersSent) res.status(500).json({ error: 'Download failed' }); }
 });
 
 // ---- Folder ZIP download (store-only zip, streamed) ----
-const CRC_TABLE = (() => { const t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } return t; })();
-const crc32 = (buf: Buffer) => { let c = -1; for (let i = 0; i < buf.length; i++) c = (c >>> 8) ^ CRC_TABLE[(c ^ buf[i]) & 0xff]; return (c ^ -1) >>> 0; };
 router.get('/:id/folders/:folderId/zip', requireAuth, async (req: AuthRequest, res) => {
   const driveDoc = await db.collection('drives').doc(req.params.id).get();
   if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });

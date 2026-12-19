@@ -89,13 +89,14 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                   {copied ? <Check className="w-4 h-4 mr-2 text-green-500" /> : <LinkIcon className="w-4 h-4 mr-2" />}
                   {copied ? 'Link Copied!' : 'Copy Link'}
                 </Button>
-                {file.mimeType?.includes('folder') ? (
+                {file.mimeType?.includes('folder') && (
                   <Button variant="outline" className="justify-start w-full" onClick={() => void downloadWithNotification(`/api/drives/${driveId}/folders/${file.id}/zip`, `${file.name}.zip`)}>
                     <Archive className="w-4 h-4 mr-2" /> Folder ZIP download
                   </Button>
-                ) : (
+                )}
+                {true && (
                   <div className="rounded-xl border border-border p-3 space-y-2">
-                    <p className="text-sm font-semibold flex items-center gap-2"><Share2 className="w-4 h-4" /> Share link (expiry and password)</p>
+                    <p className="text-sm font-semibold flex items-center gap-2"><Share2 className="w-4 h-4" /> Share link — preview first (expiry and password)</p>
                     <div className="flex gap-2">
                       <select value={shareDays} onChange={e => setShareDays(Number(e.target.value))} className="rounded-lg border border-border bg-background px-2 text-sm">
                         <option value={1}>1 day</option><option value={7}>7 days</option><option value={30}>30 days</option>

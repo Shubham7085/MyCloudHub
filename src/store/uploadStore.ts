@@ -4,6 +4,7 @@ import { maybeAnalyzeUploaded } from '../lib/aiClient';
 import { notifyDone, notifyProgress, notifySystem, clearProgress, fmtBytes, fmtEta } from '../lib/notify';
 import { useDriveStore } from './driveStore';
 import { pickUploadDrive, isOverCap } from '../lib/driveCap';
+import { backgroundUploadStart, backgroundUploadUpdate, backgroundUploadStop } from '../lib/backgroundUpload';
 
 export const MAX_UPLOAD_FILES = 1000;
 export const UPLOAD_CONCURRENCY = 4;
@@ -23,6 +24,8 @@ export interface UploadTask {
   eta?: number; // seconds remaining
   startTime?: number; // timestamp in ms
   uploadUrl?: string; // Google Drive resumable upload session URL
+  lastProgressAt?: number;
+  pausedByUser?: boolean;
 }
 
 interface UploadState {
@@ -64,6 +67,7 @@ function reportUploadProgress(tasks: UploadTask[], force = false) {
   const title = paused ? 'Upload paused' : batch.length === 1 ? `Uploading ${batch[0].file.name}` : 'Uploading files';
   const body = `${pct}% · ${fmtBytes(uploaded)} of ${fmtBytes(total)} · ${done} of ${batch.length} file${batch.length === 1 ? '' : 's'} done${failed ? ` · ${failed} failed` : ''}${speed > 0 && !paused ? ` · ${fmtBytes(speed)}/s` : ''}${paused ? '' : fmtEta(eta)}`;
   notifyProgress('uploads', title, body, pct, force);
+  backgroundUploadUpdate(title, body, pct, force);
 }
 
 export const useUploadStore = create<UploadState>((set, get) => ({
@@ -117,6 +121,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
     newTasks.forEach(t => batchIds.add(t.id));
     set(state => ({ tasks: [...state.tasks, ...newTasks] }));
     get().pumpQueue();
+    backgroundUploadStart('Uploading files', `${newTasks.length} file${newTasks.length === 1 ? '' : 's'} queued`, 0);
     reportUploadProgress(get().tasks, true);
     return { added: newTasks.length, skipped: skipped + capSkipped };
   },
@@ -140,7 +145,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         task.xhr.abort(); // Abort current chunk/upload
       }
       set(state => ({
-        tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'paused' } : t)
+        tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'paused', pausedByUser: true } : t)
       }));
       get().pumpQueue();
       reportUploadProgress(get().tasks, true);
@@ -155,7 +160,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         return;
       }
       set(state => ({
-        tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'uploading' } : t)
+        tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'uploading', pausedByUser: false, lastProgressAt: Date.now() } : t)
       }));
       
       let uploadUrl = task.uploadUrl;
@@ -203,50 +208,67 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         return;
       }
 
-      const xhr = new XMLHttpRequest();
-      
-      set(state => ({
-        tasks: state.tasks.map(t => t.id === id ? { ...t, xhr, startTime: Date.now() } : t)
-      }));
-
-      // In a real resumable upload, we should query the current status if we are resuming.
-      // For simplicity, if we are starting fresh or resuming from 0, we PUT the whole file.
-      // If we want true resume, we'd do a PUT with Content-Range to check status first.
-      
-      // True resume: ask Google how many bytes it already has.
+      // Chunked resumable upload (8 MB chunks): if the tab/app is frozen
+      // in the background or the network drops, we ask Google for the
+      // current offset and continue from there instead of starting over.
+      const CHUNK = 8 * 1024 * 1024;
+      const queryOffset = async (): Promise<number | 'done'> => {
+        try {
+          const q = await fetch(uploadUrl!, { method: 'PUT', headers: { 'Content-Range': `bytes */${task.file.size}` } });
+          if (q.status >= 200 && q.status < 300) return 'done';
+          const range = q.headers.get('Range');
+          if (q.status === 308 && range) return parseInt(range.split('-')[1], 10) + 1;
+        } catch { /* offline / frozen: caller retries */ }
+        return 0;
+      };
       let offset = 0;
       if (task.uploadedBytes > 0 || getSavedSessions().some(x => x.uploadUrl === uploadUrl)) {
-        try {
-          const q = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Range': `bytes */${task.file.size}` } });
-          const range = q.headers.get('Range');
-          if (q.status === 308 && range) offset = parseInt(range.split('-')[1], 10) + 1;
-          else if (q.status >= 200 && q.status < 300) { get().setTaskStatus(id, 'completed'); dropSession(task.file.name, task.file.size); return; }
-        } catch {}
+        const q = await queryOffset();
+        if (q === 'done') { get().setTaskStatus(id, 'completed'); dropSession(task.file.name, task.file.size); return; }
+        offset = q;
+        if (offset > 0) get().updateTaskProgress(id, offset);
       }
-      xhr.open('PUT', uploadUrl, true);
-      if (offset > 0) xhr.setRequestHeader('Content-Range', `bytes ${offset}-${task.file.size - 1}/${task.file.size}`);
-      // Note: We don't need credentials for the upload URL as it has a token embedded
-      
-      xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable) {
-          get().updateTaskProgress(id, offset + event.loaded);
+      let failures = 0;
+      while (offset < task.file.size) {
+        const current = get().tasks.find(t => t.id === id);
+        if (!current || current.pausedByUser || current.status === 'paused' || current.status === 'canceled') return;
+        const endByte = Math.min(offset + CHUNK, task.file.size);
+        const result = await new Promise<{ ok: boolean; status: number; body: string }>((resolve) => {
+          const xhr = new XMLHttpRequest();
+          set(state => ({ tasks: state.tasks.map(t => t.id === id ? { ...t, xhr, startTime: t.startTime || Date.now(), lastProgressAt: Date.now() } : t) }));
+          xhr.open('PUT', uploadUrl!, true);
+          xhr.setRequestHeader('Content-Range', `bytes ${offset}-${endByte - 1}/${task.file.size}`);
+          xhr.upload.onprogress = (event) => {
+            if (event.lengthComputable) get().updateTaskProgress(id, offset + event.loaded);
+          };
+          xhr.onload = () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, body: xhr.responseText || '' });
+          xhr.onerror = () => resolve({ ok: false, status: 0, body: '' });
+          xhr.onabort = () => resolve({ ok: false, status: -1, body: '' });
+          xhr.send(task.file.slice(offset, endByte));
+        });
+        const after = get().tasks.find(t => t.id === id);
+        if (!after || after.pausedByUser || after.status === 'paused' || after.status === 'canceled') return;
+        if (result.ok || result.status === 308) {
+          failures = 0;
+          if (result.ok && endByte >= task.file.size) {
+            get().updateTaskProgress(id, task.file.size);
+            get().setTaskStatus(id, 'completed');
+            try { const fid = JSON.parse(result.body || '{}').id; const t = get().tasks.find(x => x.id === id); if (t) maybeAnalyzeUploaded(t.file, t.driveId, fid); } catch {}
+            return;
+          }
+          offset = endByte;
+          get().updateTaskProgress(id, offset);
+          continue;
         }
-      };
-
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          get().setTaskStatus(id, 'completed');
-          try { const fid = JSON.parse(xhr.responseText || '{}').id; const t = get().tasks.find(x => x.id === id); if (t) maybeAnalyzeUploaded(t.file, t.driveId, fid); } catch {}
-        } else {
-          get().setTaskStatus(id, 'error', 'Upload failed');
-        }
-      };
-
-      xhr.onerror = () => {
-        get().setTaskStatus(id, 'error', 'Network error');
-      };
-
-      xhr.send(offset > 0 ? task.file.slice(offset) : task.file);
+        // Network error / frozen tab / 5xx: re-sync offset with Google and retry.
+        failures++;
+        if (failures > 8) { get().setTaskStatus(id, 'error', 'Network error — tap resume to continue'); return; }
+        await new Promise(r => setTimeout(r, Math.min(15000, 1000 * failures)));
+        const q = await queryOffset();
+        if (q === 'done') { get().setTaskStatus(id, 'completed'); dropSession(task.file.name, task.file.size); return; }
+        if (q > 0) { offset = q; get().updateTaskProgress(id, offset); }
+      }
+      if (offset >= task.file.size) get().setTaskStatus(id, 'completed');
     }
   },
 
@@ -255,7 +277,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
     if (task) {
       if (task.xhr) task.xhr.abort();
       set(state => ({
-        tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'canceled' } : t)
+        tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'canceled', pausedByUser: true } : t)
       }));
       get().pumpQueue();
       reportUploadProgress(get().tasks, true);
@@ -274,16 +296,17 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         if (t.id === id) {
           const progress = t.totalBytes > 0 ? Math.min(100, Math.round((uploadedBytes / t.totalBytes) * 100)) : 100;
           const now = Date.now();
-          const elapsed = (now - (t.startTime || now)) / 1000;
+          // Instant speed from the last progress event (not whole-session
+          // average), smoothed so the number does not jump around.
+          const dt = (now - (t.lastProgressAt || now)) / 1000;
+          const db = uploadedBytes - t.uploadedBytes;
           let speed = t.speed;
-          let eta = t.eta;
-          if (elapsed > 0.5) { // Only calculate after 0.5s to avoid infinity
-            speed = uploadedBytes / elapsed;
-            if (speed > 0) {
-              eta = (t.totalBytes - uploadedBytes) / speed;
-            }
+          if (dt >= 0.25 && db >= 0) {
+            const instant = db / dt;
+            speed = speed ? speed * 0.6 + instant * 0.4 : instant;
           }
-          return { ...t, uploadedBytes, progress, speed, eta };
+          const eta = speed && speed > 0 ? (t.totalBytes - uploadedBytes) / speed : t.eta;
+          return { ...t, uploadedBytes, progress, speed, eta, lastProgressAt: now };
         }
         return t;
       })
@@ -315,7 +338,28 @@ export const useUploadStore = create<UploadState>((set, get) => ({
           : `Uploads finished: ${done} uploaded${failed ? `, ${failed} failed` : ''}.`;
         notifyDone(failed ? 'Uploads finished' : 'Upload complete', body, failed ? 'error' : 'success', 'uploads');
         clearProgress('uploads');
+        backgroundUploadStop();
       }
     }
   }
 }));
+
+// If Android froze the tab/app in the background, uploads stall. When the
+// user returns (or every 15s), restart any uploading task that has made no
+// progress for 20s — the resumable offset query continues where it stopped.
+if (typeof document !== 'undefined') {
+  const reviveStalled = () => {
+    const now = Date.now();
+    for (const t of useUploadStore.getState().tasks) {
+      if (t.status === 'uploading' && !t.pausedByUser && now - (t.lastProgressAt || 0) > 20000) {
+        try { t.xhr?.abort(); } catch { /* ignore */ }
+        useUploadStore.setState(state => ({ tasks: state.tasks.map(x => x.id === t.id ? { ...x, status: 'pending' as const } : x) }));
+      }
+    }
+    useUploadStore.getState().pumpQueue();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') reviveStalled();
+  });
+  setInterval(reviveStalled, 15000);
+}
