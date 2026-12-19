@@ -16,6 +16,7 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [searchedQuery, setSearchedQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const [previewFile, setPreviewFile] = useState<PreviewableFile | null>(null);
@@ -49,20 +50,20 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
 
   useEffect(() => {
     if (!query.trim()) {
-      setResults([]);
+      setResults([]); setSearchedQuery(''); setLoading(false);
       return;
     }
+    setLoading(true); // immediately, so debounce gap never shows "No results"
 
     const timer = setTimeout(async () => {
-      setLoading(true);
       try {
         const res = await fetch(`/api/drives/search/all?q=${encodeURIComponent(query)}&limit=${limit}`, { credentials: 'include' });
         if (res.ok) {
           const data = await res.json();
-          setResults(data.results || []); setTotal(data.total ?? (data.results || []).length);
+          setResults(data.results || []); setTotal(data.total ?? (data.results || []).length); setSearchedQuery(query);
         }
       } catch (err) {
-        console.error('Search failed', err);
+        console.error('Search failed', err); setSearchedQuery(query);
       } finally {
         setLoading(false);
       }
@@ -137,10 +138,12 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                   ))}
                   {results.length < total && results.length >= limit && <button className="w-full py-3 text-sm font-semibold text-primary" onClick={() => setLimit(l => Math.min(50, l + 25))}>Show more results</button>}
                 </div>
-              ) : query.trim() ? (
+              ) : query.trim() && searchedQuery === query ? (
                 <div className="p-8 text-center text-muted-foreground">
                   No results found for "{query}"
                 </div>
+              ) : query.trim() ? (
+                <div className="p-8 text-center text-muted-foreground flex items-center justify-center gap-2"><div className="w-4 h-4 rounded-full border-2 border-primary border-t-transparent animate-spin" />Searching…</div>
               ) : (
                 <div className="p-8 text-center text-muted-foreground">
                   <p>Search by name or AI tags — for example beach, wedding, bill (AI must be on and the photo analysed)</p>

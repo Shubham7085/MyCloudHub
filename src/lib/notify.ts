@@ -1,4 +1,5 @@
 import { toast } from '../store/toastStore';
+import { useNotificationStore } from '../store/notificationStore';
 import { usePrefsStore } from '../store/prefsStore';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -51,6 +52,7 @@ export async function notifySystem(title: string, body: string, tag?: string, on
 
 export function notifyDone(title: string, body: string, kind: 'success' | 'error' = 'success', tag?: string) {
   toast(body, kind);
+  try { useNotificationStore.getState().add(title, body, kind); } catch {}
   void notifySystem(title, body, tag, false);
 }
 

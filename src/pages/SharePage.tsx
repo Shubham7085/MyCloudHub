@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { Download, Lock, File, Folder, Eye, X } from 'lucide-react';
 import { Button } from '../components/ui/Button';
@@ -27,6 +27,7 @@ export function SharePage() {
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<SharedFile | null>(null);
+  const [previewLoaded, setPreviewLoaded] = useState<Record<string, boolean>>({});
 
   const load = async (password = '') => {
     setBusy(true);
@@ -52,10 +53,19 @@ export function SharePage() {
 
   const renderPreview = (mime: string, fileId?: string, name?: string) => {
     const kind = previewKind(mime);
-    if (kind === 'image') return <img src={previewUrl(fileId)} alt={name || ''} className="w-full max-h-[65vh] object-contain rounded-2xl bg-black/5" />;
-    if (kind === 'video') return <video src={previewUrl(fileId)} controls playsInline className="w-full max-h-[65vh] rounded-2xl bg-black" />;
+    const key = fileId || 'main';
+    const done = () => setPreviewLoaded(s => ({ ...s, [key]: true }));
+    const spinner = !previewLoaded[key] && kind !== 'none' ? (
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted-foreground" aria-busy="true">
+        <span className="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+        <span className="text-xs font-medium">Loading preview…</span>
+      </div>) : null;
+    const wrap = (el: ReactNode, h = 'min-h-[40vh]') => (
+      <div className={`relative w-full ${h} rounded-2xl bg-muted/40 overflow-hidden`}>{spinner}{el}</div>);
+    if (kind === 'image') return wrap(<img src={previewUrl(fileId)} alt={name || ''} onLoad={done} onError={done} className={`w-full max-h-[65vh] object-contain transition-opacity ${previewLoaded[key] ? 'opacity-100' : 'opacity-0'}`} />);
+    if (kind === 'video') return wrap(<video src={previewUrl(fileId)} controls playsInline onLoadedData={done} onError={done} className="w-full max-h-[65vh] bg-black" />);
     if (kind === 'audio') return <audio src={previewUrl(fileId)} controls className="w-full" />;
-    if (kind === 'frame') return <iframe src={previewUrl(fileId)} title={name || 'Preview'} className="w-full h-[65vh] rounded-2xl border border-border bg-white" />;
+    if (kind === 'frame') return wrap(<iframe src={previewUrl(fileId)} title={name || 'Preview'} onLoad={done} className="w-full h-[65vh] bg-white" />, 'h-[65vh]');
     return (
       <div className="rounded-2xl bg-muted/50 py-10 px-4">
         <File className="w-12 h-12 mx-auto text-muted-foreground" />

@@ -8,6 +8,7 @@ import { needsThumbPreview, driveThumbUrl, directThumbUrl, formatSize, formatDat
 export interface PreviewableFile {
   id: string; name: string; mimeType?: string; size?: string;
   thumbnailLink?: string; webViewLink?: string; driveId?: string; modifiedTime?: string;
+  aiCaption?: string; aiTags?: string[];
 }
 interface Props { file: PreviewableFile | null; files?: PreviewableFile[]; onClose: () => void; }
 
@@ -27,6 +28,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   const [failed, setFailed] = useState<Record<string, boolean>>({});
   const [hd, setHd] = useState<Record<string, boolean>>({});
   const [loaded, setLoaded] = useState<Record<string, boolean>>({});
+  const [aiIndex, setAiIndex] = useState<Record<string,{caption:string;tags:string[]}>>({});
   const pushedRef = useRef(false);
   const onCloseRef = useRef(onClose); onCloseRef.current = onClose;
   const touchRef = useRef<{ x: number; y: number; dist: number } | null>(null);
@@ -64,6 +66,18 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [file, go]);
+
+  // AI description for viewer caption (from search result or AI index).
+  useEffect(() => {
+    if (!file || Object.keys(aiIndex).length) return;
+    fetch('/api/drives/ai/indexed', { credentials: 'include' }).then(r => r.ok ? r.json() : null).then(d => {
+      if (!d?.items) return;
+      const map: Record<string,{caption:string;tags:string[]}> = {};
+      d.items.forEach((x:any)=>{ map[`${x.driveId}-${x.fileId}`] = { caption: x.caption||'', tags: x.tags||[] }; });
+      setAiIndex(map);
+    }).catch(()=>{});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!file]);
 
   // Preload neighbours so swipe feels instant.
   useEffect(() => {
@@ -183,6 +197,8 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
         <div className="absolute bottom-0 left-0 right-0 z-10 text-center text-white bg-gradient-to-t from-black/70 to-transparent px-4 pt-8 pb-4 pointer-events-none">
           <p className="font-medium truncate">{current.name}</p>
           <p className="text-sm opacity-75 mt-0.5">{formatSize(current.size)}{current.modifiedTime ? ` · ${formatDate(current.modifiedTime)}` : ''}</p>
+          {(() => { const ai = current.aiCaption ? { caption: current.aiCaption, tags: current.aiTags || [] } : aiIndex[`${current.driveId}-${current.id}`];
+            return ai?.caption ? <p className="text-sm text-violet-200 mt-1.5 max-w-xl mx-auto">✨ {ai.caption}{ai.tags?.length ? <span className="block text-[11px] opacity-75 mt-0.5">{ai.tags.slice(0,6).join(' · ')}</span> : null}</p> : null; })()}
         </div>
       </div>
     </AnimatePresence>

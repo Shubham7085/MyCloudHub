@@ -80,11 +80,11 @@ export function Analytics() {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <Card className="bg-gradient-to-br from-primary/10 to-transparent">
           <CardHeader>
-            <CardTitle className="text-sm font-medium text-muted-foreground">Total Storage</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Total capacity (all drives)</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-bold">{formatSize(totalSpace)}</div>
-            <p className="text-sm text-muted-foreground mt-1">Across {drives.length} drives</p>
+            <p className="text-sm text-muted-foreground mt-1">Combined quota across {drives.length} connected drive{drives.length===1?'':'s'}</p>
           </CardContent>
         </Card>
         <Card className="bg-gradient-to-br from-destructive/10 to-transparent">
@@ -93,7 +93,7 @@ export function Analytics() {
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-bold">{formatSize(usedSpace)}</div>
-            <p className="text-sm text-muted-foreground mt-1">{Math.round((usedSpace / (totalSpace || 1)) * 100)}% of total</p>
+            <p className="text-sm text-muted-foreground mt-1">{Math.round((usedSpace / (totalSpace || 1)) * 100)}% of total capacity · as reported by Google (includes Gmail & Google Photos on those accounts)</p>
           </CardContent>
         </Card>
         <Card className="bg-gradient-to-br from-green-500/10 to-transparent">
@@ -141,14 +141,14 @@ export function Analytics() {
       </Card>
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-row flex-wrap gap-3 items-center justify-between">
           <div>
             <CardTitle className="text-xl">Duplicate File Finder</CardTitle>
             <p className="text-sm text-muted-foreground mt-1">Scan connected drives for duplicate files to free up space.</p>
           </div>
-          <Button onClick={scanForDuplicates} disabled={loading} className="gap-2">
-            <Search className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            {loading ? 'Scanning...' : 'Scan Now'}
+          <Button onClick={scanForDuplicates} disabled={loading} aria-busy={loading} className="gap-2 shrink-0">
+            {loading ? <span className="w-4 h-4 rounded-full border-2 border-current border-t-transparent animate-spin" /> : <Search className="w-4 h-4" />}
+            {loading ? 'Scanning…' : scanned ? 'Scan again' : 'Scan Now'}
           </Button>
         </CardHeader>
         <CardContent>

@@ -24,13 +24,14 @@ interface RootFolder { id: string; name: string; driveId: string; driveName: str
 export function Dashboard() {
   const [activeTab, setActiveTab] = useState('all');
   const { user } = useAuthStore();
-  const { drives, fetchDrives } = useDriveStore();
+  const { drives, fetchDrives, isLoading: drivesLoading } = useDriveStore();
   const { tasks } = useUploadStore();
   const firstName = user?.name?.split(' ')[0] || 'User';
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [recentFiles, setRecentFiles] = useState<DriveFile[]>([]);
-  const [filesLoading, setFilesLoading] = useState(false);
+  const [filesLoading, setFilesLoading] = useState(true);
+  const [initialLoaded, setInitialLoaded] = useState(false);
   const [rootFolders, setRootFolders] = useState<RootFolder[]>([]);
   const [foldersLoading, setFoldersLoading] = useState(false);
   const [previewFile, setPreviewFile] = useState<PreviewableFile | null>(null);
@@ -38,14 +39,14 @@ export function Dashboard() {
   useEffect(() => { fetchDrives(); }, [fetchDrives]);
 
   const loadRecentFiles = useCallback(async () => {
-    if (drives.length === 0) { setRecentFiles([]); return; }
+    if (drives.length === 0) { setRecentFiles([]); if (!drivesLoading) { setFilesLoading(false); setInitialLoaded(true); } return; }
     setFilesLoading(true);
     try {
       const res = await fetch(`/api/drives/all/all`, { credentials: 'include' });
       if (res.ok) { const data = await res.json(); setRecentFiles(data.files || []); }
     } catch (err) { console.error('Failed to load recent files:', err); }
-    finally { setFilesLoading(false); }
-  }, [drives.length]);
+    finally { setFilesLoading(false); setInitialLoaded(true); }
+  }, [drives.length, drivesLoading]);
   useEffect(() => { loadRecentFiles(); }, [loadRecentFiles]);
 
   const loadRootFolders = useCallback(async () => {
@@ -142,6 +143,15 @@ export function Dashboard() {
   const latestFile = recentFiles.reduce<string | null>((acc, f) => (!acc || f.modifiedTime > acc ? f.modifiedTime : acc), null);
   const latestLabel = latestFile ? new Date(latestFile).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : null;
   const completedUploads = tasks.filter(t => t.status === 'completed');
+  // Never flash stale empty state (0 files / connect-drive) before first load.
+  if (!initialLoaded || filesLoading || (drivesLoading && drives.length === 0)) {
+    return (<div className="space-y-7 max-w-7xl mx-auto pb-4" aria-busy="true" aria-label="Loading your files">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,11.25rem)] gap-3"><div className="space-y-2"><Skeleton className="h-4 w-24" /><Skeleton className="h-8 w-36" /><Skeleton className="h-4 w-44" /></div><Skeleton className="h-24 rounded-[1.5rem]" /></div>
+      <Skeleton className="h-11 w-72 rounded-full" />
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">{[0,1,2,3,4,5].map(i=><Skeleton key={i} className="h-24 rounded-[1.4rem]" />)}</div>
+      <Skeleton className="h-48 rounded-[1.75rem]" /><Skeleton className="h-64 rounded-[1.75rem]" />
+    </div>);
+  }
 
   return (
     <div className="space-y-7 max-w-7xl mx-auto pb-4 overflow-x-hidden">

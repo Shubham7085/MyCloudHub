@@ -8,6 +8,8 @@ import { Button } from '../ui/Button';
 import { Link } from 'react-router-dom';
 import { GlobalSearch } from '../dashboard/GlobalSearch';
 import { Logo } from '../ui/Logo';
+import { useNotificationStore } from '../../store/notificationStore';
+import { Trash2, BellOff } from 'lucide-react';
 
 interface TopbarProps {
   setSidebarOpen: (isOpen: boolean) => void;
@@ -17,6 +19,9 @@ export function Topbar({ setSidebarOpen }: TopbarProps) {
   const { theme, setTheme } = useThemeStore();
   const { user } = useAuthStore();
   const [searchOpen, setSearchOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const notifications = useNotificationStore(s => s.items);
+  const unread = notifications.filter(n => !n.read).length;
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -67,13 +72,34 @@ export function Topbar({ setSidebarOpen }: TopbarProps) {
             <Search className="w-5 h-5" />
           </Button>
 
-          <Button
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground hidden sm:inline-flex"
-          >
-            <Bell className="w-5 h-5" />
-          </Button>
+          <div className="relative">
+            <Button variant="ghost" size="icon" aria-label="Notifications" aria-expanded={bellOpen}
+              onClick={() => { setBellOpen(o => !o); if (!bellOpen) setTimeout(() => useNotificationStore.getState().markAllRead(), 600); }}
+              className="text-muted-foreground relative">
+              <Bell className="w-5 h-5" />
+              {unread > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-0.5 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">{unread > 9 ? '9+' : unread}</span>}
+            </Button>
+            {bellOpen && <>
+              <div className="fixed inset-0 z-40" onClick={() => setBellOpen(false)} />
+              <div className="fixed right-3 top-[4.25rem] z-50 w-80 max-w-[calc(100vw-1.5rem)] bg-card border border-border rounded-3xl shadow-2xl overflow-hidden text-left">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-border/50">
+                  <p className="font-extrabold text-sm text-foreground">Notifications</p>
+                  {notifications.length > 0 && <button onClick={() => useNotificationStore.getState().clear()} className="text-xs font-semibold text-red-500 flex items-center gap-1"><Trash2 className="w-3.5 h-3.5" /> Clear all</button>}
+                </div>
+                <div className="max-h-[60vh] overflow-y-auto">
+                  {notifications.length === 0 ? (
+                    <div className="py-10 flex flex-col items-center gap-2 text-muted-foreground"><BellOff className="w-6 h-6" /><p className="text-sm">No notifications yet</p><p className="text-[11px] px-6 text-center">Upload and download updates will appear here.</p></div>
+                  ) : notifications.map(n => (
+                    <div key={n.id} className={`px-4 py-3 border-b border-border/30 ${n.read ? 'opacity-70' : ''}`}>
+                      <p className="text-sm font-bold text-foreground flex items-center gap-2">{!n.read && <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />}{n.title}</p>
+                      <p className="text-xs text-muted-foreground mt-0.5 break-words">{n.body}</p>
+                      <p className="text-[10px] text-muted-foreground mt-1">{new Date(n.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>}
+          </div>
           
           <Button
             variant="ghost"

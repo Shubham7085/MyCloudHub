@@ -24,7 +24,7 @@ interface DriveState {
 
 export const useDriveStore = create<DriveState>((set, get) => ({
   drives: [],
-  isLoading: false,
+  isLoading: true,
   error: null,
   
   fetchDrives: async () => {
