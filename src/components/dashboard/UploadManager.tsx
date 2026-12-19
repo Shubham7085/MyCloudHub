@@ -1,147 +1,122 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useUploadStore } from '../../store/uploadStore';
-import { 
-  Upload, X, ChevronUp, ChevronDown, 
-  Play, Pause, Trash2, CheckCircle2, AlertCircle 
-} from 'lucide-react';
-import { Button } from '../ui/Button';
+import { Pause, Play, X, Check, AlertCircle, RotateCcw } from 'lucide-react';
+import { formatSize } from '../../lib/fileUtils';
+
+const fmtTime = (s?: number) => {
+  if (!s || !isFinite(s) || s < 0) return 'calculating…';
+  if (s < 60) return `${Math.ceil(s)}s left`;
+  return `${Math.floor(s / 60)}m ${Math.ceil(s % 60)}s left`;
+};
 
 export function UploadManager() {
   const { tasks, pauseTask, resumeTask, cancelTask, clearCompleted } = useUploadStore();
-  const [isMinimized, setIsMinimized] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const doneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  if (tasks.length === 0) return null;
+  const active = tasks.filter(t => ['pending', 'uploading', 'paused'].includes(t.status));
+  const errors = tasks.filter(t => t.status === 'error');
+  const completed = tasks.filter(t => t.status === 'completed');
+  const visible = tasks.filter(t => t.status !== 'canceled');
+  const allDone = visible.length > 0 && active.length === 0 && errors.length === 0;
 
-  const activeTasks = tasks.filter(t => t.status !== 'completed' && t.status !== 'canceled');
-  const completedTasks = tasks.filter(t => t.status === 'completed');
-  
-  const totalTasks = tasks.length;
-  const progressTasks = tasks.filter(t => t.status === 'uploading' || t.status === 'pending');
+  // Brief tick at 100%, then auto-hide + clear completed.
+  useEffect(() => {
+    if (allDone) {
+      setHidden(false);
+      doneTimer.current = setTimeout(() => { setHidden(true); setExpanded(false); clearCompleted(); }, 2200);
+    } else if (active.length > 0 || errors.length > 0) {
+      setHidden(false);
+      if (doneTimer.current) clearTimeout(doneTimer.current);
+    }
+    return () => { if (doneTimer.current) clearTimeout(doneTimer.current); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allDone, active.length, errors.length]);
+
+  if (!visible.length || hidden) return null;
+
+  const totalBytes = visible.reduce((a, t) => a + t.totalBytes, 0);
+  const uploadedBytes = visible.reduce((a, t) => a + (t.status === 'completed' ? t.totalBytes : t.uploadedBytes), 0);
+  const pct = totalBytes > 0 ? Math.min(100, Math.round((uploadedBytes / totalBytes) * 100)) : (allDone ? 100 : 0);
+  const speed = active.reduce((a, t) => a + (t.speed || 0), 0);
+  const eta = speed > 0 ? (totalBytes - uploadedBytes) / speed : undefined;
+  const R = 26, CIRC = 2 * Math.PI * R;
+  const current = active[0] || errors[0] || completed[completed.length - 1];
 
   return (
-    <div className="fixed bottom-24 md:bottom-24 right-4 left-4 sm:left-auto z-50 sm:w-96 shadow-2xl shadow-indigo-500/20 rounded-[1.75rem] bg-gradient-to-br from-blue-100 via-indigo-50 to-violet-100 dark:from-indigo-950 dark:via-card dark:to-violet-950 border border-indigo-200/60 dark:border-border flex flex-col overflow-hidden">
-      {/* Header */}
-      <div 
-        className="flex items-center justify-between px-4 py-3 cursor-pointer"
-        onClick={() => setIsMinimized(!isMinimized)}
-      >
-        <div className="flex items-center gap-2">
-          {progressTasks.length > 0 ? (
-            <Upload className="w-4 h-4 text-primary animate-pulse" />
-          ) : (
-            <CheckCircle2 className="w-4 h-4 text-green-500" />
-          )}
-          <span className="text-sm font-medium">
-            {progressTasks.length > 0 
-              ? `Uploading ${progressTasks.length} ${progressTasks.length === 1 ? 'item' : 'items'}` 
-              : `Uploads complete`}
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon" className="h-6 w-6">
-            {isMinimized ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </Button>
-          <Button 
-            variant="ghost" 
-            size="icon" 
-            className="h-6 w-6"
-            onClick={(e) => {
-              e.stopPropagation();
-              clearCompleted();
-              tasks.forEach(t => {
-                if (t.status === 'uploading' || t.status === 'paused') cancelTask(t.id);
-              });
-            }}
-          >
-            <X className="w-4 h-4" />
-          </Button>
-        </div>
-      </div>
-
-      {/* Task List */}
+    <div className="fixed right-4 bottom-28 md:bottom-24 z-50 flex flex-col items-end gap-2">
       <AnimatePresence>
-        {!isMinimized && (
-          <motion.div 
-            initial={{ height: 0 }}
-            animate={{ height: 'auto' }}
-            exit={{ height: 0 }}
-            className="max-h-[60vh] overflow-y-auto p-2 flex flex-col gap-2"
-          >
-            {tasks.map(task => {
-              const formatSize = (bytes: number) => {
-                const mb = bytes / (1024 * 1024);
-                if (mb < 1) return `${(bytes / 1024).toFixed(1)} KB`;
-                return `${mb.toFixed(1)} MB`;
-              };
-              
-              const formatTime = (seconds: number) => {
-                if (!isFinite(seconds) || seconds < 0) return 'calculating...';
-                if (seconds < 60) return `${Math.ceil(seconds)}s left`;
-                const mins = Math.floor(seconds / 60);
-                return `${mins}m ${Math.ceil(seconds % 60)}s left`;
-              };
-
-              return (
-              <div key={task.id} className="flex flex-col p-3 bg-white/70 dark:bg-background/70 backdrop-blur rounded-2xl border border-white/60 dark:border-border/50 text-sm">
-                <div className="flex items-start justify-between gap-2 mb-1">
-                  <div className="font-medium truncate flex-1" title={task.file.name}>
-                    {task.file.name}
+        {expanded && (
+          <motion.div initial={{ opacity: 0, y: 12, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 340, damping: 28 }}
+            className="glass-strong rounded-[1.6rem] w-[19rem] max-w-[calc(100vw-2rem)] p-3.5 max-h-[55vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-sm font-extrabold text-foreground">
+                {errors.length ? 'Upload problem' : allDone ? 'Upload complete' : `Uploading ${active.length} file${active.length === 1 ? '' : 's'}`}
+              </p>
+              <button aria-label="Close upload details" onClick={() => setExpanded(false)} className="w-7 h-7 rounded-full bg-white/50 dark:bg-white/10 flex items-center justify-center"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="space-y-2">
+              {visible.map(task => (
+                <div key={task.id} className="rounded-2xl bg-white/45 dark:bg-white/5 border border-white/50 dark:border-white/10 p-2.5">
+                  <div className="flex items-start gap-2">
+                    <p className="flex-1 min-w-0 text-[13px] font-bold leading-snug break-all line-clamp-2" title={task.file.name}>{task.file.name}</p>
+                    {task.status === 'uploading' && <button aria-label="Pause" onClick={() => pauseTask(task.id)} className="w-7 h-7 shrink-0 rounded-full bg-white/60 dark:bg-white/10 flex items-center justify-center"><Pause className="w-3.5 h-3.5" /></button>}
+                    {(task.status === 'paused' || task.status === 'error') && <button aria-label={task.status === 'error' ? 'Retry' : 'Resume'} onClick={() => resumeTask(task.id)} className="w-7 h-7 shrink-0 rounded-full bg-gradient-to-br from-blue-600 to-violet-600 text-white flex items-center justify-center">{task.status === 'error' ? <RotateCcw className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}</button>}
+                    {task.status === 'completed'
+                      ? <span className="w-7 h-7 shrink-0 rounded-full bg-emerald-500 text-white flex items-center justify-center"><Check className="w-4 h-4" /></span>
+                      : <button aria-label="Cancel upload" onClick={() => cancelTask(task.id)} className="w-7 h-7 shrink-0 rounded-full bg-white/60 dark:bg-white/10 text-destructive flex items-center justify-center"><X className="w-3.5 h-3.5" /></button>}
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {(task.status === 'uploading' || task.status === 'pending') && (
-                      <Button variant="ghost" size="icon" className="h-5 w-5" onClick={() => pauseTask(task.id)}>
-                        <Pause className="w-3 h-3" />
-                      </Button>
-                    )}
-                    {(task.status === 'paused' || task.status === 'error') && (
-                      <Button variant="ghost" size="icon" className="h-5 w-5" onClick={() => resumeTask(task.id)}>
-                        <Play className="w-3 h-3" />
-                      </Button>
-                    )}
-                    {task.status !== 'completed' && task.status !== 'canceled' && (
-                      <Button variant="ghost" size="icon" className="h-5 w-5 text-destructive" onClick={() => cancelTask(task.id)}>
-                        <Trash2 className="w-3 h-3" />
-                      </Button>
-                    )}
-                    {task.status === 'completed' && (
-                      <CheckCircle2 className="w-4 h-4 text-green-500" />
-                    )}
-                    {task.status === 'error' && (
-                      <AlertCircle className="w-4 h-4 text-destructive" title={task.error} />
-                    )}
-                  </div>
-                </div>
-                
-                {task.status !== 'completed' && task.status !== 'canceled' && (
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 h-2 bg-white dark:bg-muted rounded-full overflow-hidden">
-                        <div 
-                          className="h-full bg-gradient-to-r from-blue-600 to-violet-600 rounded-full transition-all duration-300"
-                          style={{ width: `${task.progress}%` }}
-                        />
+                  {task.status !== 'completed' && (
+                    <>
+                      <div className="mt-2 h-1.5 rounded-full bg-muted overflow-hidden">
+                        <div className={`h-full rounded-full transition-all duration-300 ${task.status === 'error' ? 'bg-destructive' : 'bg-gradient-to-r from-blue-600 to-violet-600'}`} style={{ width: `${task.progress}%` }} />
                       </div>
-                      <span className="text-[10px] text-muted-foreground w-8 text-right font-medium">
-                        {task.progress}%
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-                      <span>{formatSize(task.uploadedBytes)} / {formatSize(task.totalBytes)}</span>
-                      {task.status === 'uploading' && task.speed && task.eta && (
-                        <span>{formatSize(task.speed)}/s • {formatTime(task.eta)}</span>
-                      )}
-                    </div>
-                  </div>
-                )}
-                <div className="text-[10px] text-muted-foreground capitalize mt-1">
-                  {task.status === 'error' ? task.error : task.status}
+                      <p className="mt-1.5 text-[11px] text-muted-foreground font-medium">
+                        {task.status === 'error' ? (task.error || 'Upload failed — tap retry')
+                          : `${formatSize(task.uploadedBytes)} / ${formatSize(task.totalBytes)} · ${task.progress}%${task.speed ? ` · ${formatSize(task.speed)}/s` : ''}${task.eta ? ` · ${fmtTime(task.eta)}` : ''}`}
+                      </p>
+                    </>
+                  )}
                 </div>
-              </div>
-            )})}
+              ))}
+            </div>
+            {!allDone && speed > 0 && (
+              <p className="mt-2.5 text-[11px] font-bold text-blue-600">{formatSize(speed)}/s · {fmtTime(eta)} · {formatSize(uploadedBytes)} of {formatSize(totalBytes)}</p>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
+
+      <motion.button initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0, opacity: 0 }}
+        transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+        onClick={() => setExpanded(v => !v)} aria-label={allDone ? 'Upload complete' : `Uploading ${pct} percent, tap for details`}
+        className="relative w-16 h-16 rounded-full glass-strong flex items-center justify-center active:scale-90 transition-transform">
+        <svg viewBox="0 0 64 64" className="absolute inset-0 w-full h-full -rotate-90">
+          <defs><linearGradient id="upGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#2563eb" /><stop offset="100%" stopColor="#7c3aed" /></linearGradient></defs>
+          <circle cx="32" cy="32" r={R} fill="none" strokeWidth="5" className="stroke-muted" />
+          <circle cx="32" cy="32" r={R} fill="none" stroke={errors.length ? '#ef4444' : 'url(#upGrad)'} strokeWidth="5" strokeLinecap="round"
+            strokeDasharray={CIRC} strokeDashoffset={CIRC - (CIRC * pct) / 100} className="transition-all duration-300" />
+        </svg>
+        {allDone ? (
+          <span className="w-9 h-9 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-lg shadow-emerald-500/40"><Check className="w-5 h-5" strokeWidth={3} /></span>
+        ) : errors.length && !active.length ? (
+          <AlertCircle className="w-6 h-6 text-destructive" />
+        ) : (
+          <span className="text-center leading-none">
+            <span className="block text-sm font-extrabold text-foreground">{pct}%</span>
+            {visible.length > 1 && <span className="block text-[9px] font-bold text-muted-foreground mt-0.5">{completed.length}/{visible.length} files</span>}
+          </span>
+        )}
+        {visible.length > 1 && !allDone && (
+          <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-gradient-to-br from-blue-600 to-violet-600 text-white text-[10px] font-bold flex items-center justify-center shadow">{visible.length}</span>
+        )}
+      </motion.button>
+      {current && !expanded && active.length > 0 && (
+        <span className="glass rounded-full px-2.5 py-1 text-[10px] font-bold text-muted-foreground max-w-[10rem] truncate">{current.file.name}</span>
+      )}
     </div>
   );
 }
