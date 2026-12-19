@@ -45,9 +45,12 @@ export function ForgotPassword() {
           <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
         </div>
         <h1 className="text-2xl font-bold tracking-tight text-foreground">Check your email</h1>
-        <p className="text-sm text-muted-foreground mt-3 mb-8">
+        <p className="text-sm text-muted-foreground mt-3 mb-4">
           We've sent a password reset link to your email address.
         </p>
+        <div className="mb-8 p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-200 text-sm border border-amber-200 dark:border-amber-500/30 text-left">
+          Can't find the email in your inbox? Please also check your <strong>Spam</strong> and <strong>Promotions</strong> folders. If it is in Spam, tap <strong>Not spam</strong> so future emails arrive in your inbox.
+        </div>
         <Link to="/login">
           <Button variant="secondary" className="w-full">
             Return to login

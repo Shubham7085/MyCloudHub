@@ -63,7 +63,7 @@ export function Register() {
     try {
       const d = await post('/api/auth/register/send-otp', { name: name.trim(), email: email.trim(), username: cleanUsername });
       setStep(2); setCooldown(60);
-      setInfo(d.message || 'OTP sent. Please check your inbox and Spam folder.');
+      setInfo(d.message || 'OTP sent. If you do not see it in your inbox, please check your Spam and Promotions folders.');
     } catch (e: any) { setError(e.message); if (e.retryAfter) { setStep(2); setCooldown(e.retryAfter); } }
     finally { setBusy(false); }
   };
@@ -122,7 +122,10 @@ export function Register() {
             <Input value={otp} onChange={(e: any) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
               type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit code"
               icon={<ShieldCheck className="w-4 h-4" />} className="tracking-[0.35em] text-lg font-bold" />
-            <p className="mt-1.5 text-xs text-muted-foreground">The code is valid for 10 minutes. Check Spam if you do not see it.</p>
+            <p className="mt-1.5 text-xs text-muted-foreground">The code is valid for 10 minutes.</p>
+            <div className="mt-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-200 text-sm border border-amber-200 dark:border-amber-500/30">
+              Can't find the OTP email in your inbox? Please also check your <strong>Spam</strong> and <strong>Promotions</strong> folders. If it is in Spam, tap <strong>Not spam</strong> so future emails arrive in your inbox.
+            </div>
           </div>
           <div>
             <label className="block text-sm font-medium text-foreground mb-1.5">Password</label>

@@ -84,7 +84,7 @@ router.post('/register/send-otp', rateLimit({windowMs:3600000,max:10,keyByEmail:
     try { const mail=otpEmail(name,otp,APP_URL); await sendEmail(email,mail.subject,mail.html,mail.text); }
     catch(e){ await ref.delete().catch(()=>{}); console.error('OTP email failed:',(e as Error).message);
       return res.status(502).json({error:'OTP email could not be sent. Check the email address and try again.'}); }
-    res.json({ success:true, message:'OTP sent. Please check your inbox and Spam folder.' });
+    res.json({ success:true, message:'OTP sent. If you do not see it in your inbox, please check your Spam and Promotions folders.' });
   } catch(e){ console.error('Send OTP error:',e); res.status(500).json({error:'Internal server error'}); }
 });
 
