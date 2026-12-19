@@ -3,19 +3,20 @@ import { toast, confirmDialog } from '../store/toastStore';
 import { useSearchParams } from 'react-router-dom';
 import { useDriveStore } from '../store/driveStore';
 import { Button } from '../components/ui/Button';
-import { HardDrive, Trash2, Plus, ExternalLink, RefreshCw } from 'lucide-react';
+import { HardDrive, Trash2, Plus, ExternalLink, RefreshCw, History, Files, CalendarClock } from 'lucide-react';
 import { BackButton } from '../components/ui/BackButton';
 import { startDriveConnect, startDriveConnectRedirect } from '../lib/driveConnect';
 
 export function ConnectedDrives() {
-  const { drives, isLoading, error, fetchDrives, disconnectDrive } = useDriveStore();
+  const { drives, history, isLoading, error, fetchDrives, fetchHistory, disconnectDrive, removeHistory } = useDriveStore();
   const [isSyncing, setIsSyncing] = useState<Record<string, boolean>>({});
   const [searchParams, setSearchParams] = useSearchParams();
   const [oauthNotice, setOauthNotice] = useState<{ type: 'success' | 'error'; message: string; canUseRedirect?: boolean; driveId?: string } | null>(null);
 
   useEffect(() => {
     fetchDrives();
-  }, [fetchDrives]);
+    fetchHistory();
+  }, [fetchDrives, fetchHistory]);
 
   // Backend does a full-page redirect back to /drives?connected=true (or ?error=...)
   // after the Google OAuth flow finishes. Pick that up here and clean the URL.
@@ -60,6 +61,10 @@ export function ConnectedDrives() {
     const mb = bytes / (1024 * 1024);
     return `${mb.toFixed(1)} MB`;
   };
+
+  const formatDate = (iso: string | null) => iso
+    ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+    : '—';
 
   if (isLoading && drives.length === 0) {
     return (
@@ -107,7 +112,7 @@ export function ConnectedDrives() {
         </div>
       )}
 
-      {drives.length === 0 ? (
+      {drives.length === 0 && history.length === 0 ? (
         <div className="text-center py-20 px-4 rounded-3xl border border-dashed border-border glass">
           <div className="mx-auto w-16 h-16 bg-muted rounded-full flex items-center justify-center mb-4 text-muted-foreground">
             <HardDrive className="w-8 h-8" />
@@ -201,6 +206,52 @@ export function ConnectedDrives() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {history.length > 0 && (
+        <div className="space-y-4">
+          <div>
+            <h2 className="text-lg font-bold tracking-tight flex items-center gap-2"><History className="w-5 h-5" /> Previously Connected Drives</h2>
+            <p className="text-muted-foreground mt-1 text-sm font-medium">Drives you disconnected earlier. Your files are still safe in those Drive accounts.</p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {history.map(entry => (
+              <div key={entry.id} className="glass rounded-3xl p-6 shadow-sm flex flex-col opacity-90">
+                <div className="flex items-start justify-between mb-4">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {entry.avatar_url ? (
+                      <img src={entry.avatar_url} alt={entry.email} className="w-10 h-10 rounded-full grayscale" />
+                    ) : (
+                      <div className="w-10 h-10 rounded-full bg-muted text-muted-foreground flex items-center justify-center font-bold shrink-0">
+                        {(entry.email || '?')[0].toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <h3 className="font-bold text-foreground truncate">{entry.name || entry.email}</h3>
+                      <p className="text-xs font-medium text-muted-foreground truncate">{entry.email}</p>
+                    </div>
+                  </div>
+                  <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-red-600 hover:bg-red-50 shrink-0" title="Remove from history"
+                    onClick={async () => { if (await confirmDialog('Remove from history?', 'This only removes the record from MyCloudHub. Nothing in Drive is changed.', 'Remove')) { if (await removeHistory(entry.id)) toast('History entry removed.', 'success'); } }}>
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </div>
+                <div className="space-y-2 text-sm font-medium flex-1">
+                  <p className="flex items-center gap-2 text-muted-foreground"><CalendarClock className="w-4 h-4 shrink-0" /> Connected on <span className="text-foreground">{formatDate(entry.connected_at)}</span></p>
+                  <p className="flex items-center gap-2 text-muted-foreground"><CalendarClock className="w-4 h-4 shrink-0" /> Disconnected on <span className="text-foreground">{formatDate(entry.disconnected_at)}</span></p>
+                  <p className="flex items-center gap-2 text-muted-foreground"><Files className="w-4 h-4 shrink-0" /> Files at disconnect <span className="text-foreground">{entry.file_count === null ? 'Not recorded' : entry.file_count.toLocaleString('en-IN')}</span></p>
+                  <p className="flex items-center gap-2 text-muted-foreground"><HardDrive className="w-4 h-4 shrink-0" /> Storage used <span className="text-foreground">{formatSize(entry.used_space)} / {formatSize(entry.total_space)}</span></p>
+                </div>
+                <div className="flex items-center justify-between pt-4 mt-4 border-t border-border/60">
+                  <span className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-muted-foreground/50" /> Disconnected
+                  </span>
+                  <Button size="sm" className="text-xs h-8" onClick={() => handleConnect()}>Reconnect</Button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

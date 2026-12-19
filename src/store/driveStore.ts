@@ -13,8 +13,17 @@ export interface Drive {
   last_sync: string;
 }
 
+export interface DriveHistoryEntry {
+  id: string; provider: string; email: string; name: string; avatar_url?: string | null;
+  used_space: number; total_space: number; file_count: number | null;
+  connected_at: string | null; last_sync: string | null; disconnected_at: string | null;
+}
+
 interface DriveState {
   drives: Drive[];
+  history: DriveHistoryEntry[];
+  fetchHistory: () => Promise<void>;
+  removeHistory: (id: string) => Promise<boolean>;
   isLoading: boolean;
   error: string | null;
   fetchDrives: () => Promise<void>;
@@ -27,6 +36,7 @@ const cachedDrives = (): Drive[] => { try { return JSON.parse(localStorage.getIt
 
 export const useDriveStore = create<DriveState>((set) => ({
   drives: cachedDrives(),
+  history: [],
   isLoading: cachedDrives().length === 0,
   error: null,
   
@@ -53,7 +63,11 @@ export const useDriveStore = create<DriveState>((set) => ({
     try {
       const res = await fetch(`/api/drives/${id}`, { method: 'DELETE', credentials: 'include' });
       if (res.ok) {
-        set(state => ({ drives: state.drives.filter(d => d.id !== id) }));
+        const data = await res.json().catch(() => ({}));
+        set(state => ({
+          drives: state.drives.filter(d => d.id !== id),
+          history: data.history ? [data.history, ...state.history] : state.history,
+        }));
         return true;
       }
       return false;
@@ -63,7 +77,22 @@ export const useDriveStore = create<DriveState>((set) => ({
     }
   },
 
-  reset: () => { try { localStorage.removeItem('mch-drives-cache'); localStorage.removeItem('mch-dashboard-cache'); } catch {} set({ drives: [], isLoading: true, error: null }); },
+  fetchHistory: async () => {
+    try {
+      const res = await fetch('/api/drives/history', { credentials: 'include' });
+      if (res.ok) { const data = await res.json(); set({ history: data.history || [] }); }
+    } catch { /* history is optional */ }
+  },
+
+  removeHistory: async (id: string) => {
+    try {
+      const res = await fetch(`/api/drives/history/${id}`, { method: 'DELETE', credentials: 'include' });
+      if (res.ok) { set(state => ({ history: state.history.filter(h => h.id !== id) })); return true; }
+      return false;
+    } catch { return false; }
+  },
+
+  reset: () => { try { localStorage.removeItem('mch-drives-cache'); localStorage.removeItem('mch-dashboard-cache'); } catch {} set({ drives: [], history: [], isLoading: true, error: null }); },
 
   syncDrive: async (id: string) => {
     // Optimistic status update

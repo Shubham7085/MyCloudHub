@@ -383,6 +383,11 @@ router.get('/google/callback', async (req, res) => {
       await newRef.set(newDriveData);
     }
 
+    // Reconnected account leaves the disconnected-history list.
+    try {
+      const hist = await db.collection('driveHistory').where('user_id','==',userId).where('provider_account_id','==',providerAccountId).get();
+      await Promise.all(hist.docs.map(d=>d.ref.delete()));
+    } catch { /* history cleanup is best-effort */ }
     oauthFinish(res, mode, true, 'Google Drive connected successfully.');
   } catch (error) {
     console.error('Google OAuth callback error:', error);
@@ -401,6 +406,28 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
     console.error('Error fetching drives:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
+});
+
+// ---- Disconnected drive history ----
+// When a drive is disconnected its tokens are deleted, but a small snapshot
+// (account, connected/disconnected dates, file count, storage) is kept in
+// driveHistory so the user can see what was connected before.
+const sanitizeHistory=(d:any,id?:string)=>({id:d.id||id,provider:d.provider,email:d.email,name:d.name,avatar_url:d.avatar_url||null,used_space:d.used_space||0,total_space:d.total_space||0,file_count:(typeof d.file_count==='number'?d.file_count:null),connected_at:d.connected_at||null,last_sync:d.last_sync||null,disconnected_at:d.disconnected_at||null});
+router.get('/history', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const snap = await db.collection('driveHistory').where('user_id','==',req.user!.id).get();
+    const history = snap.docs.map(d=>sanitizeHistory(d.data(),d.id))
+      .sort((a,b)=>String(b.disconnected_at||'').localeCompare(String(a.disconnected_at||'')));
+    res.json({ history });
+  } catch (error) { console.error('Error fetching drive history:', error); res.status(500).json({ error: 'Internal server error' }); }
+});
+router.delete('/history/:id', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const doc = await db.collection('driveHistory').doc(req.params.id).get();
+    if (!doc.exists || doc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'History entry not found' });
+    await doc.ref.delete();
+    res.json({ success: true });
+  } catch (error) { console.error('Error deleting drive history:', error); res.status(500).json({ error: 'Failed to remove history entry' }); }
 });
 
 
@@ -1422,8 +1449,38 @@ router.delete('/:id', requireAuth, async (req: AuthRequest, res) => {
     const driveRecord = driveDoc.data()!;
     if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
 
+    // Snapshot for history: refresh quota + count files while token still works.
+    let usedSpace = driveRecord.used_space || 0, totalSpace = driveRecord.total_space || 0;
+    let fileCount: number | null = null;
+    try {
+      const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
+      const drive = google.drive({ version: 'v3', auth: oauth2Client });
+      try {
+        const about = await drive.about.get({ fields: 'storageQuota' });
+        totalSpace = parseInt(about.data.storageQuota?.limit || String(totalSpace), 10);
+        usedSpace = parseInt(about.data.storageQuota?.usage || String(usedSpace), 10);
+      } catch { /* keep stored quota */ }
+      let count = 0, pageToken: string | undefined;
+      do {
+        const list: any = await drive.files.list({ q: 'trashed = false', fields: 'nextPageToken,files(id)', pageSize: 1000, pageToken });
+        count += (list.data.files || []).length;
+        pageToken = list.data.nextPageToken || undefined;
+      } while (pageToken && count < 50000);
+      fileCount = count;
+    } catch { /* token may be dead; history still saved with stored data */ }
+    const historyRef = db.collection('driveHistory').doc();
+    const history = {
+      id: historyRef.id, user_id: req.user!.id, provider: driveRecord.provider || 'google',
+      provider_account_id: driveRecord.provider_account_id || null,
+      email: driveRecord.email || '', name: driveRecord.name || '', avatar_url: driveRecord.avatar_url || null,
+      used_space: usedSpace, total_space: totalSpace, file_count: fileCount,
+      connected_at: driveRecord.created_at || driveRecord.last_sync || null,
+      last_sync: driveRecord.last_sync || null,
+      disconnected_at: new Date().toISOString(),
+    };
+    await historyRef.set(history);
     await driveDoc.ref.delete();
-    res.json({ success: true });
+    res.json({ success: true, history: sanitizeHistory(history, historyRef.id) });
   } catch (error) {
     console.error('Error disconnecting drive:', error);
     res.status(500).json({ error: 'Failed to disconnect drive' });
