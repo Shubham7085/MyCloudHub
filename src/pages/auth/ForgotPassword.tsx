@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
 import { Mail, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { toast } from '../../store/toastStore';
 
 const forgotPasswordSchema = z.object({
   email: z.string().email('Please enter a valid email address'),
@@ -27,11 +28,13 @@ export function ForgotPassword() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data)
       });
-      if (!response.ok) throw new Error('Failed to request reset');
-      console.log('Password reset requested for', data.email);
+      if (!response.ok) {
+        const d = await response.json().catch(() => ({}));
+        throw new Error(d.error || 'Failed to request reset');
+      }
       setIsSubmitted(true);
-    } catch (error) {
-      console.error(error);
+    } catch (error: any) {
+      toast(error?.message || 'Could not send the reset link. Please try again.', 'error');
     }
   };
 

@@ -61,7 +61,7 @@ export function DriveExplorer() {
   const { id: driveId } = useParams<{ id: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const { drives, fetchDrives } = useDriveStore();
+  const { drives, fetchDrives, isLoading: drivesLoading, error: drivesError } = useDriveStore();
   
   const drive = drives.find(d => d.id === driveId);
 
@@ -107,6 +107,19 @@ export function DriveExplorer() {
     if (drives.length === 0) fetchDrives();
   }, [drives.length, fetchDrives]);
 
+  // Selection belongs to one folder of one drive: clear it whenever the
+  // user moves to another folder or drive (incl. browser Back), and reset
+  // the folder stack when switching drives.
+  useEffect(() => { setSelected(new Set()); }, [driveId, currentFolder.id]);
+  const prevDriveRef = useRef(driveId);
+  useEffect(() => {
+    if (prevDriveRef.current !== driveId) {
+      prevDriveRef.current = driveId;
+      setFolderStack([{ id: 'root', name: 'My Drive' }]);
+      setFiles([]); setError(null); setNextPageToken(null);
+    }
+  }, [driveId]);
+
   const handleRename = async (fileId: string, newName: string) => {
     try {
       const res = await fetch(`/api/drives/${driveId}/files/${fileId}/rename`, {
@@ -135,8 +148,10 @@ export function DriveExplorer() {
     }
   };
 
+  const fetchSeqRef = useRef(0);
   const fetchFiles = useCallback(async (pageToken?: string) => {
     if (!driveId) return;
+    const seq = ++fetchSeqRef.current;
     
     try {
       if (!pageToken) setLoading(true);
@@ -152,19 +167,22 @@ export function DriveExplorer() {
       setNeedsReauth(false);
       
       const data = await res.json();
+      if (fetchSeqRef.current !== seq) return; // folder/drive changed meanwhile
       
       if (pageToken) {
-        setFiles(prev => [...prev, ...data.files]);
+        setFiles(prev => [...prev, ...(data.files || [])]);
       } else {
-        setFiles(data.files);
+        setFiles(data.files || []);
       }
       setNextPageToken(data.nextPageToken || null);
       setError(null);
     } catch (err: any) {
-      setError(err.message || 'An error occurred');
+      if (fetchSeqRef.current === seq) setError(err.message || 'An error occurred');
     } finally {
-      setLoading(false);
-      setIsFetchingNextPage(false);
+      if (fetchSeqRef.current === seq) {
+        setLoading(false);
+        setIsFetchingNextPage(false);
+      }
     }
   }, [driveId, currentFolder.id, sortBy, sortDir, filter]);
 
@@ -277,6 +295,24 @@ export function DriveExplorer() {
   const { getRootProps, getInputProps, isDragActive } = useDropzone({ onDrop, noClick: true, maxFiles: 1000 } as any);
 
   if (!drive) {
+    // Drives finished loading and this id is not one of them (bad/old link,
+    // disconnected drive): show an error with a way back instead of an
+    // endless "Loading drive information...".
+    if (!drivesLoading) {
+      return (
+        <div className="flex flex-col items-center justify-center h-full p-8 text-center gap-3">
+          <HardDrive className="w-14 h-14 text-muted-foreground/40" />
+          <p className="font-bold text-foreground">Drive not found</p>
+          <p className="text-sm text-muted-foreground max-w-sm">
+            {drivesError || 'This drive link is invalid, or the drive was disconnected from your account.'}
+          </p>
+          <div className="flex gap-2 mt-2">
+            <Button variant="outline" onClick={() => fetchDrives()}>Try again</Button>
+            <Button onClick={() => navigate('/')}>Back to dashboard</Button>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="flex items-center justify-center h-full">
         <div className="text-muted-foreground">Loading drive information...</div>
@@ -509,7 +545,7 @@ export function DriveExplorer() {
               displayFiles.map(file => (
                 <div 
                   key={file.id}
-                  className={`group flex flex-col glass rounded-[1.4rem] overflow-hidden cursor-pointer active:scale-[0.98] transition-all duration-200 select-none ${selected.has(file.id) ? 'ring-2 ring-violet-500' : ''}`}
+                  className={`group relative flex flex-col glass rounded-[1.4rem] overflow-hidden cursor-pointer active:scale-[0.98] transition-all duration-200 select-none ${selected.has(file.id) ? 'ring-2 ring-violet-500' : ''}`}
                   onClick={() => handleFileClick(file)}
                   onContextMenu={(e) => { e.preventDefault(); toggleSelect(file.id); }}
                 >

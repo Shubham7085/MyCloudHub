@@ -225,8 +225,9 @@ export function Profile() {
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-sm font-medium text-foreground mb-1.5">Email Address</label>
-                  <Input {...register('email')} type="email" icon={<Mail className="w-4 h-4" />} className={errors.email ? 'border-red-500' : ''} />
-                  {errors.email && <p className="mt-1.5 text-xs font-medium text-red-500">{errors.email.message}</p>}
+                  <Input {...register('email')} type="email" readOnly aria-readonly="true" title="Email cannot be changed"
+                    icon={<Mail className="w-4 h-4" />} className="opacity-70 cursor-not-allowed" />
+                  <p className="mt-1.5 text-xs text-muted-foreground">Your email address cannot be changed.</p>
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-1.5"><Globe className="w-4 h-4 inline mr-1" />Timezone</label>

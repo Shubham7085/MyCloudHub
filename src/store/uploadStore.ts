@@ -38,6 +38,7 @@ interface UploadState {
   resumeTask: (id: string) => void;
   cancelTask: (id: string) => void;
   clearCompleted: () => void;
+  resetUploads: () => void;
   updateTaskProgress: (id: string, uploadedBytes: number) => void;
   setTaskStatus: (id: string, status: UploadTask['status'], error?: string) => void;
 }
@@ -48,6 +49,14 @@ export const getSavedSessions = (): SavedSession[] => { try { return (JSON.parse
 const saveSession = (x: SavedSession) => { try { localStorage.setItem(LS_KEY, JSON.stringify([...getSavedSessions().filter(y => !(y.name === x.name && y.size === x.size)), x].slice(-50))); } catch {} };
 const dropSession = (name: string, size: number) => { try { localStorage.setItem(LS_KEY, JSON.stringify(getSavedSessions().filter(y => !(y.name === name && y.size === size)))); } catch {} };
 
+
+// Generation guard: every resume/pause/cancel/remove/reset bumps the
+// task's generation. An older async upload loop that wakes up after an
+// await (session fetch, offset query, chunk, retry sleep) sees a stale
+// generation and stops instead of double-uploading or flipping status.
+const generations = new Map<string, number>();
+const bumpGen = (id: string) => { const g = (generations.get(id) || 0) + 1; generations.set(id, g); return g; };
+const isStale = (id: string, gen: number) => generations.get(id) !== gen;
 
 // Current upload batch for the ongoing progress notification.
 let batchIds = new Set<string>();
@@ -135,12 +144,25 @@ export const useUploadStore = create<UploadState>((set, get) => ({
   },
 
   removeTask: (id) => {
+    bumpGen(id);
+    const task = get().tasks.find(t => t.id === id);
+    try { task?.xhr?.abort(); } catch { /* ignore */ }
     set(state => ({ tasks: state.tasks.filter(t => t.id !== id) }));
+  },
+
+  resetUploads: () => {
+    for (const t of get().tasks) { bumpGen(t.id); try { t.xhr?.abort(); } catch { /* ignore */ } }
+    batchIds = new Set();
+    try { localStorage.removeItem(LS_KEY); } catch { /* ignore */ }
+    clearProgress('uploads');
+    backgroundUploadStop();
+    set({ tasks: [] });
   },
 
   pauseTask: (id) => {
     const task = get().tasks.find(t => t.id === id);
     if (task && task.status === 'uploading') {
+      bumpGen(id);
       if (task.xhr) {
         task.xhr.abort(); // Abort current chunk/upload
       }
@@ -155,6 +177,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
   resumeTask: async (id) => {
     const task = get().tasks.find(t => t.id === id);
     if (task && (task.status === 'paused' || task.status === 'pending' || task.status === 'error')) {
+      const gen = bumpGen(id);
       if (get().tasks.filter(t => t.status === 'uploading').length >= UPLOAD_CONCURRENCY) {
         set(state => ({ tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'pending' } : t) }));
         return;
@@ -184,6 +207,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
             throw new Error(errData.code === 'REAUTH_REQUIRED' ? 'Drive expired - reconnect it from Connected Drives' : (errData.error || 'Failed to create upload session'));
           }
           const data = await res.json();
+          if (isStale(id, gen)) return;
           uploadUrl = data.uploadUrl;
 
           // Save uploadUrl in case we need to resume later
@@ -192,7 +216,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
           }));
           saveSession({ name: task.file.name, size: task.file.size, type: task.file.type, driveId: task.driveId, folderId: task.folderId, uploadUrl, savedAt: Date.now() });
         } catch (err: any) {
-          get().setTaskStatus(id, 'error', err?.message || 'Session error');
+          if (!isStale(id, gen)) get().setTaskStatus(id, 'error', err?.message || 'Session error');
           return;
         }
       }
@@ -204,7 +228,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
 
       if (uploadUrl === 'mock-upload-url') {
         // Fallback for mock demo user
-        setTimeout(() => get().setTaskStatus(id, 'completed'), 1000);
+        setTimeout(() => { if (!isStale(id, gen)) get().setTaskStatus(id, 'completed'); }, 1000);
         return;
       }
 
@@ -224,12 +248,14 @@ export const useUploadStore = create<UploadState>((set, get) => ({
       let offset = 0;
       if (task.uploadedBytes > 0 || getSavedSessions().some(x => x.uploadUrl === uploadUrl)) {
         const q = await queryOffset();
+        if (isStale(id, gen)) return;
         if (q === 'done') { get().setTaskStatus(id, 'completed'); dropSession(task.file.name, task.file.size); return; }
         offset = q;
         if (offset > 0) get().updateTaskProgress(id, offset);
       }
       let failures = 0;
       while (offset < task.file.size) {
+        if (isStale(id, gen)) return;
         const current = get().tasks.find(t => t.id === id);
         if (!current || current.pausedByUser || current.status === 'paused' || current.status === 'canceled') return;
         const endByte = Math.min(offset + CHUNK, task.file.size);
@@ -239,13 +265,14 @@ export const useUploadStore = create<UploadState>((set, get) => ({
           xhr.open('PUT', uploadUrl!, true);
           xhr.setRequestHeader('Content-Range', `bytes ${offset}-${endByte - 1}/${task.file.size}`);
           xhr.upload.onprogress = (event) => {
-            if (event.lengthComputable) get().updateTaskProgress(id, offset + event.loaded);
+            if (event.lengthComputable && !isStale(id, gen)) get().updateTaskProgress(id, offset + event.loaded);
           };
           xhr.onload = () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, body: xhr.responseText || '' });
           xhr.onerror = () => resolve({ ok: false, status: 0, body: '' });
           xhr.onabort = () => resolve({ ok: false, status: -1, body: '' });
           xhr.send(task.file.slice(offset, endByte));
         });
+        if (isStale(id, gen)) return;
         const after = get().tasks.find(t => t.id === id);
         if (!after || after.pausedByUser || after.status === 'paused' || after.status === 'canceled') return;
         if (result.ok || result.status === 308) {
@@ -264,17 +291,20 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         failures++;
         if (failures > 8) { get().setTaskStatus(id, 'error', 'Network error — tap resume to continue'); return; }
         await new Promise(r => setTimeout(r, Math.min(15000, 1000 * failures)));
+        if (isStale(id, gen)) return;
         const q = await queryOffset();
+        if (isStale(id, gen)) return;
         if (q === 'done') { get().setTaskStatus(id, 'completed'); dropSession(task.file.name, task.file.size); return; }
         if (q > 0) { offset = q; get().updateTaskProgress(id, offset); }
       }
-      if (offset >= task.file.size) get().setTaskStatus(id, 'completed');
+      if (offset >= task.file.size && !isStale(id, gen)) get().setTaskStatus(id, 'completed');
     }
   },
 
   cancelTask: (id) => {
     const task = get().tasks.find(t => t.id === id);
     if (task) {
+      bumpGen(id);
       if (task.xhr) task.xhr.abort();
       set(state => ({
         tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'canceled', pausedByUser: true } : t)
@@ -352,6 +382,7 @@ if (typeof document !== 'undefined') {
     const now = Date.now();
     for (const t of useUploadStore.getState().tasks) {
       if (t.status === 'uploading' && !t.pausedByUser && now - (t.lastProgressAt || 0) > 20000) {
+        bumpGen(t.id); // stale loop must not keep uploading after revive
         try { t.xhr?.abort(); } catch { /* ignore */ }
         useUploadStore.setState(state => ({ tasks: state.tasks.map(x => x.id === t.id ? { ...x, status: 'pending' as const } : x) }));
       }

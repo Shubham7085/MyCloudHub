@@ -16,20 +16,23 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
   const [progress, setProgress] = useState<{ done: number; total: number; freed: number; totalSize: number } | null>(null);
   const all = useMemo(() => groups.flatMap(g => sorted(g)), [groups]);
   const extra = useMemo(() => groups.flatMap(g => sorted(g).slice(1)), [groups]);
-  const selectedFiles = all.filter(f => selected.has(keyOf(f)));
+  // The earliest (KEEP) copy of each group can never be selected for
+  // deletion, so at least one copy of every file always survives.
+  const keepKeys = useMemo(() => new Set(groups.map(g => keyOf(sorted(g)[0])).filter(Boolean)), [groups]);
+  const selectedFiles = all.filter(f => selected.has(keyOf(f)) && !keepKeys.has(keyOf(f)));
   const selectedSize = selectedFiles.reduce((a, f) => a + (parseInt(f.size || '0', 10) || 0), 0);
 
-  const toggle = (f: SmartFile) => setSelected(prev => {
+  const toggle = (f: SmartFile) => { if (keepKeys.has(keyOf(f))) return; setSelected(prev => {
     const next = new Set(prev);
     if (next.has(keyOf(f))) next.delete(keyOf(f)); else next.add(keyOf(f));
     return next;
-  });
+  }); };
 
   const bulkDelete = async () => {
     if (!selectedFiles.length || busy) return;
     const ok = await confirmDialog(
       `Permanently delete ${selectedFiles.length} file${selectedFiles.length === 1 ? '' : 's'} (${formatSize(selectedSize)})?`,
-      'One copy of each file is kept. This is permanent — deleted copies cannot be restored.',
+      'The KEEP copy (earliest) in each group stays — it cannot be selected. This is permanent — deleted copies cannot be restored.',
       'Delete permanently');
     if (!ok) return;
     setBusy(true);
@@ -81,12 +84,12 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
         <Button size="sm" className="gap-1.5" onClick={() => setSelected(new Set(extra.map(keyOf)))}>
           <CheckCheck className="w-4 h-4" /> Smart select extra copies ({extra.length} • {formatSize(extra.reduce((a,f)=>a+(parseInt(f.size||'0',10)||0),0))} to free)
         </Button>
-        {selected.size > 0 && (
+        {selectedFiles.length > 0 && (
           <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setSelected(new Set())}>
             <X className="w-4 h-4" /> Clear
           </Button>
         )}
-        <span className="text-xs text-muted-foreground">One copy of each file is kept (the earliest). Tick any copies you want to remove.</span>
+        <span className="text-xs text-muted-foreground">The earliest copy is marked KEEP and cannot be selected. Tick the extra copies you want to remove.</span>
       </div>
 
       {groups.map(group => {
@@ -101,12 +104,14 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
             </div>
             <div className="divide-y divide-border/50">
               {files.map((f, i) => {
-                const checked = selected.has(keyOf(f));
+                const isKeep = i === 0;
+                const checked = !isKeep && selected.has(keyOf(f));
                 return (
-                  <label key={keyOf(f)} className={`flex items-center gap-3 px-4 py-3 cursor-pointer transition-colors ${checked ? 'bg-destructive/5' : 'hover:bg-muted/50'}`}>
-                    <input type="checkbox" checked={checked} onChange={() => toggle(f)}
-                      aria-label={`Select ${f.name} on ${f.driveName || 'Google Drive'}`}
-                      className="w-5 h-5 shrink-0 accent-violet-600" />
+                  <label key={keyOf(f)} title={isKeep ? 'Kept copy — this one cannot be deleted here' : undefined}
+                    className={`flex items-center gap-3 px-4 py-3 transition-colors ${isKeep ? 'cursor-not-allowed' : 'cursor-pointer'} ${checked ? 'bg-destructive/5' : isKeep ? '' : 'hover:bg-muted/50'}`}>
+                    <input type="checkbox" checked={checked} disabled={isKeep} onChange={() => toggle(f)}
+                      aria-label={isKeep ? `${f.name} on ${f.driveName || 'Google Drive'} is the kept copy and cannot be selected` : `Select ${f.name} on ${f.driveName || 'Google Drive'}`}
+                      className="w-5 h-5 shrink-0 accent-violet-600 disabled:opacity-40" />
                     {f.thumbnailLink ? (
                       <img src={driveThumbUrl(f.driveId, f.id, 300) || f.thumbnailLink} referrerPolicy="no-referrer" loading="lazy" alt=""
                         onError={(e: any) => { e.currentTarget.style.display = 'none'; }} className="w-12 h-12 rounded-2xl object-cover shrink-0" />
@@ -134,7 +139,7 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
       })}
       <p className="text-[11px] text-muted-foreground">Duplicate means the same content (checksum) or the same name and size, across all drives. Deleting is permanent and cannot be undone.</p>
 
-      {(selected.size > 0 || progress) && (
+      {(selectedFiles.length > 0 || progress) && (
         <div className="fixed left-1/2 -translate-x-1/2 bottom-24 md:bottom-8 z-40 glass rounded-3xl shadow-2xl px-4 py-3 w-[min(94vw,26rem)]">
           {progress ? (
             <div>
@@ -153,7 +158,7 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
             </div>
           ) : (
             <div className="flex items-center justify-between gap-3">
-              <span className="text-sm font-bold whitespace-nowrap">{selected.size} selected • {formatSize(selectedSize)}</span>
+              <span className="text-sm font-bold whitespace-nowrap">{selectedFiles.length} selected • {formatSize(selectedSize)}</span>
               <Button size="sm" variant="destructive" className="gap-1.5 rounded-full" disabled={busy} onClick={bulkDelete}>
                 <Trash2 className="w-4 h-4" /> Delete permanently
               </Button>

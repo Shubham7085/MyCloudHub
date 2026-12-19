@@ -1,5 +1,23 @@
 import { create } from 'zustand';
 import { usePrefsStore } from './prefsStore';
+import { useDriveStore } from './driveStore';
+import { useNotificationStore } from './notificationStore';
+import { useUploadStore } from './uploadStore';
+
+// Nothing from the previous account may leak into the next session on a
+// shared browser: drives, notifications, upload tasks + saved resumable
+// sessions, and preferences are all reset on logout / account change.
+function resetSessionStores() {
+  useDriveStore.getState().reset();
+  useNotificationStore.getState().clear();
+  useUploadStore.getState().resetUploads();
+  usePrefsStore.getState().resetPrefs();
+  try { localStorage.removeItem('mch-recent-searches'); } catch { /* ignore */ }
+}
+function loadPrefsFor(user: User | null) {
+  if (user?.preferences) usePrefsStore.getState().applyServerPrefs(user.preferences);
+  else usePrefsStore.getState().resetPrefs();
+}
 
 export interface User {
   id: string;
@@ -22,11 +40,22 @@ interface AuthState {
   logout: () => Promise<void>;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isAuthenticated: false,
   isLoading: true,
-  setUser: (user) => set({ user, isAuthenticated: !!user }),
+  setUser: (user) => {
+    const prev = get().user;
+    if (!user) {
+      resetSessionStores();
+    } else if (!prev || prev.id !== user.id) {
+      // Fresh login (or account switch): clear the previous session, then
+      // load this user's saved preferences.
+      resetSessionStores();
+      loadPrefsFor(user);
+    }
+    set({ user, isAuthenticated: !!user });
+  },
   setLoading: (isLoading) => set({ isLoading }),
   
   checkAuth: async () => {
@@ -41,9 +70,14 @@ export const useAuthStore = create<AuthState>((set) => ({
       const res = await fetch('/api/auth/me', { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
+        const prev = get().user;
+        if (prev && prev.id !== data.user?.id) resetSessionStores();
         set({ user: data.user, isAuthenticated: true });
-        if (data.user?.preferences) usePrefsStore.setState(data.user.preferences);
+        if (data.user?.preferences) usePrefsStore.getState().applyServerPrefs(data.user.preferences);
       } else {
+        // Only a definitive auth rejection clears the previous session;
+        // a transient server/network error must not wipe local data.
+        if (res.status === 401 || res.status === 403) resetSessionStores();
         set({ user: null, isAuthenticated: false });
       }
     } catch (err) {
@@ -62,6 +96,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     } catch (err) {
       console.error('Logout error:', err);
     } finally {
+      resetSessionStores();
       set({ user: null, isAuthenticated: false });
     }
   }

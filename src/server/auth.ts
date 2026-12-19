@@ -164,14 +164,16 @@ router.post('/reset-password', rateLimit({windowMs:3600000,max:10}), async (req,
       return res.status(400).json({ error: 'Password must be at least 8 characters' });
     }
 
-    let tokenSnapshot = await db.collection('passwordResetTokens').where('token_hash', '==', sha256(String(token))).get();
-    if (tokenSnapshot.empty) tokenSnapshot = await db.collection('passwordResetTokens').where('token','==',token).get();
+    // Hashed lookup only — no plaintext-token fallback.
+    const tokenSnapshot = await db.collection('passwordResetTokens').where('token_hash', '==', sha256(String(token))).get();
     if (tokenSnapshot.empty) {
       return res.status(400).json({ error: 'Invalid or expired token' });
     }
 
     const tokenData = tokenSnapshot.docs[0].data();
-    if (new Date(tokenData.expires_at) < new Date()) {
+    const expiryMs = tokenData.expires_at ? new Date(tokenData.expires_at).getTime() : NaN;
+    if (!Number.isFinite(expiryMs) || expiryMs < Date.now()) {
+      await tokenSnapshot.docs[0].ref.delete().catch(() => {});
       return res.status(400).json({ error: 'Token expired' });
     }
 

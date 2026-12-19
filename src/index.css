@@ -20,6 +20,9 @@
   --color-primary-foreground: var(--primary-foreground);
   
   --color-border: var(--border);
+
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   
   --radius-xl: 1rem;
   --radius-2xl: 1.25rem;
@@ -48,6 +51,9 @@
     --primary-foreground: #fafafa;
     
     --border: #e3e8f8;
+
+    --destructive: #dc2626;
+    --destructive-foreground: #ffffff;
   }
   .dark {
     --background: #09090b;
@@ -67,6 +73,9 @@
     --primary-foreground: #18181b;
     
     --border: #27272a;
+
+    --destructive: #ef4444;
+    --destructive-foreground: #ffffff;
   }
   
   html, body {

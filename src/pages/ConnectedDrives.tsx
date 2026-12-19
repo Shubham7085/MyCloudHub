@@ -38,10 +38,14 @@ export function ConnectedDrives() {
   const handleSync = async (driveId: string) => {
     setIsSyncing(prev => ({ ...prev, [driveId]: true }));
     try {
-      await fetch(`/api/drives/${driveId}/sync`, { method: 'POST' });
+      const res = await fetch(`/api/drives/${driveId}/sync`, { method: 'POST', credentials: 'include' });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        toast(d.error || 'Sync failed. Please try again.', 'error');
+      }
       await fetchDrives();
     } catch (err) {
-      console.error(err);
+      toast('Sync failed. Please try again.', 'error');
     } finally {
       setIsSyncing(prev => ({ ...prev, [driveId]: false }));
     }
@@ -134,8 +138,9 @@ export function ConnectedDrives() {
                     className="text-red-500 hover:text-red-600 hover:bg-red-50"
                     onClick={async () => {
                       if (await confirmDialog('Disconnect this drive?', 'Your files stay safe in Drive; only the MyCloudHub connection is removed.', 'Disconnect')) {
-                        disconnectDrive(drive.id);
-                        toast('Drive disconnected.', 'success');
+                        const ok = await disconnectDrive(drive.id);
+                        if (ok) toast('Drive disconnected.', 'success');
+                        else toast('Could not disconnect this drive. Please try again.', 'error');
                       }
                     }}
                   >

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CheckCircle2, Info, AlertTriangle, X } from 'lucide-react';
 import { useToastStore } from '../../store/toastStore';
@@ -6,6 +6,8 @@ import { useToastStore } from '../../store/toastStore';
 export function Toasts() {
   const { toasts, dismiss, dialog, closeDialog } = useToastStore();
   const [input, setInput] = useState('');
+  // A new/closed dialog must never inherit the previous prompt's text.
+  useEffect(() => { setInput(''); }, [dialog]);
   return (
     <>
       <div className="fixed left-1/2 -translate-x-1/2 bottom-28 md:bottom-8 z-[120] flex flex-col items-center gap-2 w-[calc(100vw-2rem)] max-w-sm pointer-events-none">
@@ -28,7 +30,7 @@ export function Toasts() {
         {dialog && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             className="fixed inset-0 z-[130] bg-black/45 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
-            onClick={() => closeDialog(dialog.kind === 'confirm' ? false : null)}>
+            onClick={() => { closeDialog(dialog.kind === 'confirm' ? false : null); setInput(''); }}>
             <motion.div initial={{ y: 40, scale: 0.97 }} animate={{ y: 0, scale: 1 }} exit={{ y: 24, opacity: 0 }}
               transition={{ type: 'spring', stiffness: 340, damping: 30 }}
               className="glass-strong rounded-[1.75rem] p-6 w-full max-w-sm shadow-2xl" onClick={e => e.stopPropagation()}>

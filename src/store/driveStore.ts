@@ -18,7 +18,8 @@ interface DriveState {
   isLoading: boolean;
   error: string | null;
   fetchDrives: () => Promise<void>;
-  disconnectDrive: (id: string) => Promise<void>;
+  disconnectDrive: (id: string) => Promise<boolean>;
+  reset: () => void;
   syncDrive: (id: string) => Promise<void>;
 }
 
@@ -50,11 +51,16 @@ export const useDriveStore = create<DriveState>((set, get) => ({
       const res = await fetch(`/api/drives/${id}`, { method: 'DELETE', credentials: 'include' });
       if (res.ok) {
         set(state => ({ drives: state.drives.filter(d => d.id !== id) }));
+        return true;
       }
+      return false;
     } catch (err) {
       console.error('Failed to disconnect drive:', err);
+      return false;
     }
   },
+
+  reset: () => set({ drives: [], isLoading: true, error: null }),
 
   syncDrive: async (id: string) => {
     // Optimistic status update

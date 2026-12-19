@@ -24,6 +24,7 @@ export function SharePage() {
   const [meta, setMeta] = useState<ShareMeta | null>(null);
   const [error, setError] = useState('');
   const [needsPw, setNeedsPw] = useState(false);
+  const [pwError, setPwError] = useState('');
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<SharedFile | null>(null);
@@ -34,9 +35,14 @@ export function SharePage() {
     try {
       const r = await fetch(`/api/drives/share/${token}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { setMeta(d); setError(''); setNeedsPw(false); }
-      else { setError(d.error || 'This link is not working'); setNeedsPw(!!d.needsPassword); }
-    } catch { setError('Network error'); }
+      if (r.ok) { setMeta(d); setError(''); setNeedsPw(false); setPwError(''); }
+      else {
+        setError(d.error || 'This link is not working'); setNeedsPw(!!d.needsPassword);
+        // A password was actually submitted and rejected: say so visibly
+        // instead of silently re-showing the same prompt.
+        if (d.needsPassword && password) setPwError('Incorrect password — please try again.');
+      }
+    } catch { setError('Network error'); if (password) setPwError('Network error — please try again.'); }
     setBusy(false);
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [token]);
@@ -46,8 +52,8 @@ export function SharePage() {
   const thumbUrl = (fileId?: string) =>
     `/api/drives/share/${token}/thumb?pt=${encodeURIComponent(meta?.previewToken || '')}${fileId ? `&f=${encodeURIComponent(fileId)}` : ''}`;
 
-  const download = async (fileId?: string, name?: string) => {
-    await downloadWithNotification(`/api/drives/share/${token}/download`, name || meta?.name || 'shared-file', undefined,
+  const download = async (fileId?: string, name?: string, size?: number) => {
+    await downloadWithNotification(`/api/drives/share/${token}/download`, name || meta?.name || 'shared-file', size,
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw, fileId }) });
   };
 
@@ -83,7 +89,7 @@ export function SharePage() {
         {meta && !meta.isFolder && <>
           <p className="text-sm text-muted-foreground mt-1 break-words">{meta.name} · {fmtBytes(meta.size)}</p>
           <div className="mt-4">{renderPreview(meta.mimeType, undefined, meta.name)}</div>
-          <Button className="w-full mt-5 gap-2" onClick={() => download()}><Download className="w-4 h-4" /> Download</Button>
+          <Button className="w-full mt-5 gap-2" onClick={() => download(undefined, undefined, meta.size)}><Download className="w-4 h-4" /> Download</Button>
         </>}
 
         {meta && meta.isFolder && <>
@@ -104,20 +110,22 @@ export function SharePage() {
                   <p className="text-[11px] text-muted-foreground">{f.isFolder ? 'Folder' : fmtBytes(f.size)}</p>
                   {!f.isFolder && <div className="flex gap-1.5 mt-2">
                     <Button variant="outline" className="flex-1 h-8 text-xs gap-1" onClick={() => setViewing(f)}><Eye className="w-3.5 h-3.5" /> Preview</Button>
-                    <Button variant="outline" className="h-8 px-2" onClick={() => download(f.id, f.name)} aria-label={`Download ${f.name}`}><Download className="w-3.5 h-3.5" /></Button>
+                    <Button variant="outline" className="h-8 px-2" onClick={() => download(f.id, f.name, f.size)} aria-label={`Download ${f.name}`}><Download className="w-3.5 h-3.5" /></Button>
                   </div>}
                 </div>
               </div>
             ))}
             {!meta.files.length && <p className="col-span-full text-sm text-muted-foreground py-8">This folder is empty.</p>}
           </div>
-          {!!meta.files.length && <Button className="w-full mt-5 gap-2" onClick={() => download(undefined, `${meta.name}.zip`)}><Download className="w-4 h-4" /> Download all as ZIP</Button>}
+          {!!meta.files.length && <Button className="w-full mt-5 gap-2" onClick={() => download(undefined, `${meta.name}.zip`, meta.files.reduce((a, f) => a + (f.size || 0), 0))}><Download className="w-4 h-4" /> Download all as ZIP</Button>}
         </>}
 
         {!meta && <>
           {needsPw && <div className="mt-4 space-y-3">
             <p className="text-sm text-muted-foreground flex items-center justify-center gap-1"><Lock className="w-4 h-4" /> This file is password protected</p>
-            <Input type="password" value={pw} onChange={e => setPw(e.target.value)} placeholder="Password" onKeyDown={e => e.key === 'Enter' && load(pw)} />
+            <Input type="password" value={pw} onChange={e => { setPw(e.target.value); setPwError(''); }} placeholder="Password" aria-invalid={!!pwError}
+              className={pwError ? 'border-red-500 focus-visible:ring-red-500' : ''} onKeyDown={e => e.key === 'Enter' && load(pw)} />
+            {pwError && <p role="alert" className="text-sm font-medium text-red-500">{pwError}</p>}
             <Button className="w-full" disabled={busy} onClick={() => load(pw)}>Open preview</Button>
           </div>}
           {error && !needsPw && <p className="text-sm text-red-500 mt-3">{error}</p>}
@@ -130,7 +138,7 @@ export function SharePage() {
           <div className="w-full max-w-2xl rounded-3xl bg-card p-4" onClick={e => e.stopPropagation()}>
             <div className="flex items-center gap-2 mb-3">
               <p className="flex-1 text-sm font-medium truncate text-left">{viewing.name}</p>
-              <Button variant="outline" className="h-9 gap-1" onClick={() => download(viewing.id, viewing.name)}><Download className="w-4 h-4" /> Download</Button>
+              <Button variant="outline" className="h-9 gap-1" onClick={() => download(viewing.id, viewing.name, viewing.size)}><Download className="w-4 h-4" /> Download</Button>
               <Button variant="outline" className="h-9 px-2" onClick={() => setViewing(null)} aria-label="Close preview"><X className="w-4 h-4" /></Button>
             </div>
             {renderPreview(viewing.mimeType, viewing.id, viewing.name)}

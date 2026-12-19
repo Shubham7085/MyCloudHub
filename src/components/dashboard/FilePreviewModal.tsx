@@ -36,6 +36,13 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   const [busy, setBusy] = useState('');
   const pushedRef = useRef(false);
   const onCloseRef = useRef(onClose); onCloseRef.current = onClose;
+  // Close through the history entry we pushed, so Escape / X / Back all
+  // leave the history stack exactly as they found it (no stale entry that
+  // swallows the user's next Back press).
+  const closeViaHistory = useCallback(() => {
+    if (pushedRef.current && (window.history.state as any)?.mchPreview) window.history.back();
+    else onCloseRef.current();
+  }, []);
   const touchRef = useRef<{ x: number; y: number; dist: number } | null>(null);
   const lastTapRef = useRef(0);
 
@@ -43,6 +50,10 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
     if (!file) return;
     const i = list.findIndex(f => f.id === file.id && f.driveId === file.driveId);
     setIndex(i >= 0 ? i : 0); setZoom(1);
+    // Fresh viewer state for every open/file: a previously deleted,
+    // failed-to-load, HD or renamed file must not leak into this session.
+    setRemoved({}); setFailed({}); setHd({}); setLoaded({});
+    setOverrides({}); setBusy('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file?.id, file?.driveId]);
 
@@ -66,11 +77,11 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight') go(1);
       else if (e.key === 'ArrowLeft') go(-1);
-      else if (e.key === 'Escape') onCloseRef.current();
+      else if (e.key === 'Escape') closeViaHistory();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [file, go]);
+  }, [file, go, closeViaHistory]);
 
   // AI description for viewer caption (from search result or AI index).
   useEffect(() => {
@@ -100,10 +111,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   const isImage = current.mimeType?.includes('image');
   const isVideo = current.mimeType?.includes('video');
   const isDoc = /pdf|text\/|application\/json/.test(current.mimeType || '');
-  const handleClose = () => {
-    if (pushedRef.current && (window.history.state as any)?.mchPreview) window.history.back();
-    else onClose();
-  };
+  const handleClose = closeViaHistory;
   const wantOriginal = !!hd[current.id] || zoom > 1.6;
   const imgSrc = failed[current.id] ? thumbSrcOf(current, 800)
     : wantOriginal ? originalSrcOf(current) : mediumSrcOf(current);

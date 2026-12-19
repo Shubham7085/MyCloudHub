@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom';
 import { Logo } from '../ui/Logo';
 import { motion } from 'motion/react';
+import { Toasts } from '../ui/Toasts';
 
 export function AuthLayout() {
   return (
@@ -31,6 +32,7 @@ export function AuthLayout() {
           <Outlet />
         </div>
       </motion.div>
+      <Toasts />
     </div>
   );
 }

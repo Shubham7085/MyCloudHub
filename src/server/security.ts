@@ -20,7 +20,10 @@ export function allowedOrigins(): string[] {
   return [...new Set(list.map(o => o.replace(/\/$/, '')))];
 }
 
-export function securityHeaders(_req: Request, res: Response, next: NextFunction) {
+export function securityHeaders(req: Request, res: Response, next: NextFunction) {
+  // API responses are per-user: never cache by default. Media routes
+  // (preview/thumb/stream) explicitly override with private max-age.
+  if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');

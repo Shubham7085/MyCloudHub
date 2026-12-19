@@ -25,6 +25,27 @@ export async function downloadWithNotification(url: string, name: string, sizeBy
     window.open(url, '_blank');
     return;
   }
+  // Large POST download (e.g. password-protected share link): a fetch would
+  // buffer the whole file in memory as a Blob. Submit a form instead so the
+  // browser streams it straight to disk (server parses urlencoded bodies).
+  if (sizeBytes && sizeBytes > BLOB_LIMIT && init && (init.method || 'GET').toUpperCase() === 'POST' && typeof init.body === 'string') {
+    try {
+      const fields = JSON.parse(init.body);
+      if (fields && typeof fields === 'object' && !Array.isArray(fields)) {
+        const form = document.createElement('form');
+        form.method = 'POST'; form.action = url; form.target = '_blank'; form.style.display = 'none';
+        for (const [k, v] of Object.entries(fields)) {
+          if (v === undefined || v === null) continue;
+          const input = document.createElement('input');
+          input.type = 'hidden'; input.name = k; input.value = String(v);
+          form.appendChild(input);
+        }
+        document.body.appendChild(form); form.submit(); form.remove();
+        void notifySystem(`Downloading ${label}`, `Download started: ${label} (${fmtBytes(sizeBytes)}) — progress is shown by the browser for large files.`, `dl-${label}`);
+        return;
+      }
+    } catch { /* not JSON: fall through to fetch/blob path */ }
+  }
   dlActive++;
   notifyProgress(`dl-${label}`, `Downloading ${label}`, sizeBytes ? `0% · 0 B of ${fmtBytes(sizeBytes)}` : 'Starting…', 0, true);
   const startedAt = Date.now();

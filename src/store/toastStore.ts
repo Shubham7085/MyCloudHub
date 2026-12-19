@@ -30,9 +30,18 @@ export const useToastStore = create<ToastState>((set, get) => ({
   },
   dismiss: (id) => set(s => ({ toasts: s.toasts.filter(t => t.id !== id) })),
   confirmDialog: (title, body, confirmLabel = 'Confirm') =>
-    new Promise<boolean>((resolve) => set({ dialog: { kind: 'confirm', title, body, confirmLabel, resolve } })),
+    new Promise<boolean>((resolve) => {
+      // Never leave a replaced dialog's promise hanging forever.
+      const prev = get().dialog;
+      if (prev) prev.resolve(prev.kind === 'confirm' ? false : null);
+      set({ dialog: { kind: 'confirm', title, body, confirmLabel, resolve } });
+    }),
   promptDialog: (title, placeholder) =>
-    new Promise<string | null>((resolve) => set({ dialog: { kind: 'prompt', title, placeholder, confirmLabel: 'Create', resolve } })),
+    new Promise<string | null>((resolve) => {
+      const prev = get().dialog;
+      if (prev) prev.resolve(prev.kind === 'confirm' ? false : null);
+      set({ dialog: { kind: 'prompt', title, placeholder, confirmLabel: 'Create', resolve } });
+    }),
   closeDialog: (value) => {
     const d = get().dialog;
     set({ dialog: null });

@@ -113,9 +113,10 @@ export function Topbar({ setSidebarOpen }: TopbarProps) {
           
           <div className="ml-2 pl-2 border-l border-border flex items-center gap-3">
             <Link to="/profile">
-              <Avatar 
+              <Avatar
                 fallback={user?.name?.charAt(0) || 'U'}
-                src=""
+                src={user?.avatar || undefined}
+                alt={user?.name || 'Profile'}
                 className="w-8 h-8 cursor-pointer ring-2 ring-transparent hover:ring-primary transition-all"
               />
             </Link>

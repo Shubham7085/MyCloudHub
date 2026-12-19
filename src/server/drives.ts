@@ -386,6 +386,7 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
     }
   } catch (err) { console.error('AI index search failed', err); }
 
+  let hasMore = false;
   for (const doc of drivesSnapshot.docs) {
     const driveRecord = doc.data();
 
@@ -394,11 +395,13 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
 
       const drive = google.drive({ version: 'v3', auth: oauth2Client });
 
+      const pageSize = Math.min(50, Math.max(10, parseInt(String(req.query.limit||'25'),10)||25));
       const response = await drive.files.list({
         q: `name contains '${String(query).slice(0,200).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}' and trashed = false`,
         fields: 'files(id, name, mimeType, size, modifiedTime, webViewLink)',
-        pageSize: Math.min(50, Math.max(10, parseInt(String(req.query.limit||'25'),10)||25))
+        pageSize
       });
+      if ((response.data.files || []).length >= pageSize) hasMore = true;
 
       const files = (response.data.files || []).filter(f => !allResults.some(r => r.id === f.id)).map(f => ({ ...f, driveName: driveRecord.name, driveId: driveRecord.id || doc.id }));
       allResults = [...allResults, ...files];
@@ -408,7 +411,7 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
     }
   }
 
-  res.json({ results: allResults, total: allResults.length });
+  res.json({ results: allResults, total: allResults.length, hasMore });
 });
 
 // 6. Cross-drive queries
@@ -839,6 +842,7 @@ const crc32 = (buf: Buffer) => { let c = -1; for (let i = 0; i < buf.length; i++
 // ---- Share links (expiry + optional password) ----
 const hashPw = (pw: string, salt: string) => crypto.createHash('sha256').update(salt + ':' + pw).digest('hex');
 router.post('/:id/files/:fileId/share', requireAuth, async (req: AuthRequest, res) => {
+  if (!validDriveId(req.params.fileId)) return res.status(400).json({ error: 'Invalid file' });
   const driveDoc = await db.collection('drives').doc(req.params.id).get();
   if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
   const days = Math.min(365, Math.max(1, parseInt(String(req.body?.days || 7), 10) || 7));
@@ -859,8 +863,13 @@ async function loadShare(req: express.Request, res: express.Response) {
   const sh: any = doc.data();
   if (new Date(sh.expiresAt).getTime() < Date.now()) { res.status(410).json({ error: 'This link has expired' }); return null; }
   if (sh.pwHash) {
-    const pw = String((req.body?.password ?? req.query.password ?? '') as string);
-    if (!pw || hashPw(pw, sh.salt) !== sh.pwHash) { res.status(401).json({ error: 'Password required', needsPassword: true }); return null; }
+    // Body only — passwords must never travel in URLs (logs/history).
+    // The frontend already sends it in the POST body for meta + download.
+    const pw = typeof req.body?.password === 'string' ? req.body.password : '';
+    const given = Buffer.from(hashPw(pw, sh.salt));
+    const expected = Buffer.from(String(sh.pwHash));
+    const ok = !!pw && given.length === expected.length && crypto.timingSafeEqual(given, expected);
+    if (!ok) { res.status(401).json({ error: 'Password required', needsPassword: true }); return null; }
   }
   return sh;
 }
@@ -886,6 +895,7 @@ async function resolveSharedFile(drive: any, sh: any, requestedId?: string) {
   const meta = await drive.files.get({ fileId: sh.fileId, fields: 'id,name,mimeType,size,modifiedTime,thumbnailLink' });
   const isFolder = meta.data.mimeType === 'application/vnd.google-apps.folder';
   if (!requestedId || requestedId === sh.fileId) return { meta: meta.data, isFolder };
+  if (!validDriveId(requestedId)) return null;
   if (!isFolder) return null;
   const child = await drive.files.get({ fileId: requestedId, fields: 'id,name,mimeType,size,modifiedTime,thumbnailLink,parents' });
   if (!(child.data.parents || []).includes(sh.fileId)) return null;
@@ -1024,6 +1034,7 @@ router.post('/share/:token/download', rateLimit({ windowMs: 600000, max: 60 }), 
     }
     res.setHeader('Content-Type', resolved.meta.mimeType || 'application/octet-stream');
     res.setHeader('Content-Disposition', contentDisposition(resolved.meta.name || sh.name));
+    if (Number(resolved.meta.size) > 0) res.setHeader('Content-Length', String(Number(resolved.meta.size)));
     const r = await drive.files.get({ fileId: resolved.meta.id, alt: 'media' }, { responseType: 'stream' });
     r.data.on('error', () => { if (!res.headersSent) res.status(500).end(); }).pipe(res);
   } catch (e) { console.error('share download', e); if (!res.headersSent) res.status(500).json({ error: 'Download failed' }); }
@@ -1031,6 +1042,7 @@ router.post('/share/:token/download', rateLimit({ windowMs: 600000, max: 60 }), 
 
 // ---- Folder ZIP download (store-only zip, streamed) ----
 router.get('/:id/folders/:folderId/zip', requireAuth, async (req: AuthRequest, res) => {
+  if (!validDriveId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder' });
   const driveDoc = await db.collection('drives').doc(req.params.id).get();
   if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
   try {

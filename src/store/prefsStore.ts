@@ -31,10 +31,24 @@ function load(): Prefs {
 
 interface PrefsState extends Prefs {
   setPrefs: (p: Partial<Prefs>) => void;
+  resetPrefs: () => void;
+  applyServerPrefs: (p: Partial<Prefs> | null | undefined) => void;
 }
+
+const persist = (p: Prefs) => {
+  const { timezone, language, defaultDriveId, viewMode, trashAutoDeleteDays, notifications, aiEnabled } = p;
+  try { localStorage.setItem(KEY, JSON.stringify({ timezone, language, defaultDriveId, viewMode, trashAutoDeleteDays, notifications, aiEnabled })); } catch {}
+};
 
 export const usePrefsStore = create<PrefsState>((set) => ({
   ...load(),
+  resetPrefs: () => { try { localStorage.removeItem(KEY); } catch {} set({ ...defaults }); },
+  applyServerPrefs: (p) => {
+    if (!p || typeof p !== 'object') return;
+    const next: Prefs = { ...defaults, ...p };
+    persist(next);
+    set(next);
+  },
   setPrefs: (p) => set((s) => {
     const next = { ...s, ...p };
     const { timezone, language, defaultDriveId, viewMode, trashAutoDeleteDays, notifications, aiEnabled } = next;

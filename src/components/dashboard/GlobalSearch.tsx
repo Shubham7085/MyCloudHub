@@ -22,13 +22,19 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
   const [previewFile, setPreviewFile] = useState<PreviewableFile | null>(null);
   const [limit, setLimit] = useState(25);
   const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [retryNonce, setRetryNonce] = useState(0);
+  const seqRef = useRef(0);
   const [recent, setRecent] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('mch-recent-searches') || '[]'); } catch { return []; } });
 
   useEffect(() => {
     if (isOpen) {
       setTimeout(() => inputRef.current?.focus(), 100);
+      seqRef.current++;
       setQuery('');
-      setResults([]);
+      setResults([]); setTotal(0); setHasMore(false);
+      setSearchError(''); setSearchedQuery(''); setLimit(25); setLoading(false);
     }
   }, [isOpen]);
 
@@ -49,28 +55,39 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
   }, [isOpen, onClose]);
 
   useEffect(() => {
+    const seq = ++seqRef.current;
     if (!query.trim()) {
-      setResults([]); setSearchedQuery(''); setLoading(false);
+      setResults([]); setSearchedQuery(''); setLoading(false); setSearchError(''); setHasMore(false); setTotal(0);
       return;
     }
     setLoading(true); // immediately, so debounce gap never shows "No results"
+    setSearchError('');
 
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(`/api/drives/search/all?q=${encodeURIComponent(query)}&limit=${limit}`, { credentials: 'include' });
-        if (res.ok) {
-          const data = await res.json();
-          setResults(data.results || []); setTotal(data.total ?? (data.results || []).length); setSearchedQuery(query);
+        if (seqRef.current !== seq) return; // a newer search superseded this one
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          throw new Error(d.error || `Search failed (${res.status})`);
         }
-      } catch (err) {
-        console.error('Search failed', err); setSearchedQuery(query);
+        const data = await res.json();
+        if (seqRef.current !== seq) return;
+        setResults(data.results || []); setTotal(data.total ?? (data.results || []).length);
+        setHasMore(!!data.hasMore); setSearchedQuery(query); setSearchError('');
+      } catch (err: any) {
+        if (seqRef.current !== seq) return;
+        // A failed search is an error, not "no results".
+        setResults([]); setTotal(0); setHasMore(false);
+        setSearchError(err?.message || 'Search failed. Please try again.');
+        setSearchedQuery(query);
       } finally {
-        setLoading(false);
+        if (seqRef.current === seq) setLoading(false);
       }
     }, 400);
 
     return () => clearTimeout(timer);
-  }, [query, limit]);
+  }, [query, limit, retryNonce]);
 
   return (<>
     <AnimatePresence>
@@ -106,7 +123,7 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                 </div>
               ) : results.length > 0 ? (
                 <div className="flex flex-col gap-1">
-                  <p className="px-3 pt-2 pb-1 text-xs font-bold text-muted-foreground">{total} file{total === 1 ? '' : 's'} found{results.length < total ? ` · showing ${results.length}` : ''}</p>
+                  <p className="px-3 pt-2 pb-1 text-xs font-bold text-muted-foreground">{total}{hasMore ? '+' : ''} file{total === 1 && !hasMore ? '' : 's'} found{hasMore ? ` · showing first ${results.length}` : ''}</p>
                   {results.map((result, i) => (
                     <div 
                       key={i}
@@ -136,7 +153,13 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                       </div>
                     </div>
                   ))}
-                  {results.length < total && results.length >= limit && <button className="w-full py-3 text-sm font-semibold text-primary" onClick={() => setLimit(l => Math.min(50, l + 25))}>Show more results</button>}
+                  {hasMore && limit < 50 && <button className="w-full py-3 text-sm font-semibold text-primary" onClick={() => setLimit(l => Math.min(50, l + 25))}>Show more results</button>}
+                  {hasMore && limit >= 50 && <p className="w-full py-3 text-center text-xs text-muted-foreground">Showing the first {results.length} matches — refine your search to see more.</p>}
+                </div>
+              ) : searchError && searchedQuery === query ? (
+                <div className="p-8 text-center">
+                  <p className="text-red-500 font-semibold">{searchError}</p>
+                  <button className="mt-3 px-4 py-2 rounded-full glass text-sm font-bold text-foreground" onClick={() => setRetryNonce(n => n + 1)}>Try again</button>
                 </div>
               ) : query.trim() && searchedQuery === query ? (
                 <div className="p-8 text-center text-muted-foreground">

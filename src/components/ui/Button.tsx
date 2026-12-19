@@ -3,7 +3,7 @@ import { cn } from '../../lib/utils';
 import { motion, HTMLMotionProps } from 'motion/react';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
+  variant?: 'primary' | 'default' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'destructive';
   size?: 'sm' | 'md' | 'lg' | 'icon';
   isLoading?: boolean;
 }
@@ -15,10 +15,12 @@ export const Button = forwardRef<HTMLButtonElement, MotionButtonProps>(
   ({ className, variant = 'primary', size = 'md', isLoading, children, ...props }, ref) => {
     const variants = {
       primary: 'bg-primary text-primary-foreground hover:opacity-90 shadow-sm',
+      default: 'bg-primary text-primary-foreground hover:opacity-90 shadow-sm',
       secondary: 'bg-muted text-foreground hover:bg-muted/80',
       outline: 'border border-border bg-transparent hover:bg-muted text-foreground',
       ghost: 'bg-transparent hover:bg-muted text-foreground',
       danger: 'bg-red-500/10 text-red-600 hover:bg-red-500/20 dark:bg-red-500/20 dark:text-red-400 dark:hover:bg-red-500/30',
+      destructive: 'bg-destructive text-destructive-foreground hover:opacity-90 shadow-sm',
     };
 
     const sizes = {
