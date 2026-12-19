@@ -1,5 +1,5 @@
 {
-  "buildCommand": "node scripts/make-logo.mjs && vite build",
+  "buildCommand": "node scripts/make-logo.mjs && node scripts/make-pwa-icons.mjs && vite build",
   "outputDirectory": "dist",
   "framework": "vite",
   "rewrites": [
