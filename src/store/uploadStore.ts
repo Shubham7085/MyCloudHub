@@ -5,9 +5,10 @@ import { notifyDone, notifyProgress, notifySystem, clearProgress, fmtBytes, fmtE
 import { useDriveStore } from './driveStore';
 import { pickUploadDrive, isOverCap } from '../lib/driveCap';
 import { backgroundUploadStart, backgroundUploadUpdate, backgroundUploadStop } from '../lib/backgroundUpload';
+import { RollingSpeedTracker, adaptiveChunkSize, uploadSlotCost, UPLOAD_SLOT_BUDGET, MIN_CHUNK } from '../lib/uploadSpeed';
 
 export const MAX_UPLOAD_FILES = 1000;
-export const UPLOAD_CONCURRENCY = 4;
+export const UPLOAD_CONCURRENCY = 8; // max files at once (weighted slots, see uploadSpeed.ts)
 
 export interface UploadTask {
   id: string;
@@ -30,6 +31,11 @@ export interface UploadTask {
 
 interface UploadState {
   tasks: UploadTask[];
+  // Single aggregate speed/ETA for the current batch, measured from
+  // server-confirmed bytes. The upload widget and the system
+  // notification both read these exact values so they always agree.
+  batchSpeed?: number;
+  batchEta?: number;
   addTask: (file: File, driveId: string, folderId: string) => void;
   addTasks: (files: File[], driveId: string, folderId: string) => { added: number; skipped: number };
   pumpQueue: () => void;
@@ -39,7 +45,7 @@ interface UploadState {
   cancelTask: (id: string) => void;
   clearCompleted: () => void;
   resetUploads: () => void;
-  updateTaskProgress: (id: string, uploadedBytes: number) => void;
+  updateTaskProgress: (id: string, uploadedBytes: number, confirmed?: boolean) => void;
   setTaskStatus: (id: string, status: UploadTask['status'], error?: string) => void;
 }
 
@@ -57,7 +63,32 @@ export const clearSavedSessions = () => { try { localStorage.removeItem(LS_KEY);
 // await (session fetch, offset query, chunk, retry sleep) sees a stale
 // generation and stops instead of double-uploading or flipping status.
 const generations = new Map<string, number>();
-const speedSamples = new Map<string, { bytes: number; at: number }>();
+// Speed is measured ONLY from server-confirmed bytes (chunk 308/200 or
+// file completion), never from XHR progress bytes: the browser buffers
+// progress bytes ahead of the real uplink, which made the displayed
+// speed roughly double the phone's actual network speed.
+const taskTrackers = new Map<string, RollingSpeedTracker>();
+const confirmedByTask = new Map<string, number>();
+const batchTracker = new RollingSpeedTracker();
+const trackerFor = (id: string) => {
+  let t = taskTrackers.get(id);
+  if (!t) { t = new RollingSpeedTracker(); taskTrackers.set(id, t); }
+  return t;
+};
+// Record newly confirmed bytes for a task; returns its rolling speed.
+// The first observation per task is a baseline (resumed offset was not
+// uploaded now) and contributes nothing to the aggregate speed.
+function noteConfirmed(id: string, confirmedBytes: number, now: number): number | undefined {
+  const prev = confirmedByTask.get(id);
+  const speed = trackerFor(id).observeConfirmed(confirmedBytes, now);
+  if (prev === undefined) {
+    confirmedByTask.set(id, confirmedBytes);
+  } else if (confirmedBytes > prev) {
+    confirmedByTask.set(id, confirmedBytes);
+    batchTracker.addConfirmed(confirmedBytes - prev, now);
+  }
+  return speed;
+}
 const bumpGen = (id: string) => { const g = (generations.get(id) || 0) + 1; generations.set(id, g); return g; };
 const isStale = (id: string, gen: number) => generations.get(id) !== gen;
 
@@ -73,17 +104,25 @@ function reportUploadProgress(tasks: UploadTask[], force = false) {
   const pct = total > 0 ? Math.min(99, Math.floor((uploaded / total) * 100)) : 0;
   const done = batch.filter(t => t.status === 'completed').length;
   const failed = batch.filter(t => t.status === 'error').length;
-  const speed = batch.filter(t => t.status === 'uploading').reduce((a, t) => a + (t.speed || 0), 0);
-  const eta = speed > 0 ? (total - uploaded) / speed : undefined;
   const paused = !batch.some(t => t.status === 'uploading') && batch.some(t => t.status === 'paused');
+  // Aggregate speed from confirmed bytes only (see uploadSpeed.ts).
+  // ETA uses confirmed remaining bytes: buffered-but-unconfirmed bytes
+  // still have to cross the network, so they count as remaining.
+  const confirmedTotal = batch.reduce((a, t) => a + (t.status === 'completed' ? t.totalBytes : Math.min(confirmedByTask.get(t.id) ?? 0, t.totalBytes)), 0);
+  const speed = !paused && batch.some(t => t.status === 'uploading') ? batchTracker.speedAt(Date.now()) : undefined;
+  const eta = speed && speed > 0 ? Math.max(0, total - confirmedTotal) / speed : undefined;
+  const cur = useUploadStore.getState();
+  if (cur.batchSpeed !== speed || cur.batchEta !== eta) useUploadStore.setState({ batchSpeed: speed, batchEta: eta });
   const title = paused ? 'Upload paused' : batch.length === 1 ? `Uploading ${batch[0].file.name}` : 'Uploading files';
-  const body = `${pct}% · ${fmtBytes(uploaded)} of ${fmtBytes(total)} · ${done} of ${batch.length} file${batch.length === 1 ? '' : 's'} done${failed ? ` · ${failed} failed` : ''}${speed > 0 && !paused ? ` · ${fmtBytes(speed)}/s` : ''}${paused ? '' : fmtEta(eta)}`;
+  const body = `${pct}% · ${fmtBytes(uploaded)} of ${fmtBytes(total)} · ${done} of ${batch.length} file${batch.length === 1 ? '' : 's'} done${failed ? ` · ${failed} failed` : ''}${speed && speed > 0 && !paused ? ` · ${fmtBytes(speed)}/s` : ''}${paused ? '' : fmtEta(eta)}`;
   notifyProgress('uploads', title, body, pct, force);
   backgroundUploadUpdate(title, body, pct, force);
 }
 
 export const useUploadStore = create<UploadState>((set, get) => ({
   tasks: [],
+  batchSpeed: undefined,
+  batchEta: undefined,
 
   addTask: (file, driveId, folderId) => { get().addTasks([file], driveId, folderId); },
 
@@ -129,7 +168,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
     }
     if (!newTasks.length) return { added: 0, skipped: skipped + capSkipped };
     if (newTasks.some(t => t.uploadUrl)) toast('The earlier upload will resume from where it stopped.', 'info');
-    if (!get().tasks.some(t => t.status === 'pending' || t.status === 'uploading' || t.status === 'paused')) batchIds = new Set();
+    if (!get().tasks.some(t => t.status === 'pending' || t.status === 'uploading' || t.status === 'paused')) { batchIds = new Set(); batchTracker.reset(); }
     newTasks.forEach(t => batchIds.add(t.id));
     set(state => ({ tasks: [...state.tasks, ...newTasks] }));
     get().pumpQueue();
@@ -139,22 +178,22 @@ export const useUploadStore = create<UploadState>((set, get) => ({
   },
 
   pumpQueue: () => {
-    // Adaptive parallelism: many small files in parallel is fast, but
-    // several huge files at once split the same uplink and every one
-    // crawls (and looks like speed keeps dropping). Cap concurrent
-    // large files at 2; small files can still fill up to 4 slots.
-    const LARGE = 50 * 1024 * 1024;
-    let uploading = get().tasks.filter(t => t.status === 'uploading');
+    // Weighted parallelism (see uploadSpeed.ts): up to 8 small files,
+    // 4 medium, or 2 large at once. Small-file batches (e.g. 1000
+    // photos) were latency-bound at 4 parallel; large files stay capped
+    // so they do not split the uplink into crawls.
+    let used = get().tasks.filter(t => t.status === 'uploading')
+      .reduce((a, t) => a + uploadSlotCost(t.totalBytes), 0);
     for (const t of get().tasks.filter(t => t.status === 'pending')) {
-      if (uploading.length >= UPLOAD_CONCURRENCY) break;
-      if (t.totalBytes >= LARGE && uploading.filter(x => x.totalBytes >= LARGE).length >= 2) continue;
-      uploading = [...uploading, t];
+      const cost = uploadSlotCost(t.totalBytes);
+      if (used + cost > UPLOAD_SLOT_BUDGET) continue;
+      used += cost;
       void get().resumeTask(t.id);
     }
   },
-
   removeTask: (id) => {
     bumpGen(id);
+    taskTrackers.delete(id); confirmedByTask.delete(id);
     const task = get().tasks.find(t => t.id === id);
     try { task?.xhr?.abort(); } catch { /* ignore */ }
     set(state => ({ tasks: state.tasks.filter(t => t.id !== id) }));
@@ -163,16 +202,19 @@ export const useUploadStore = create<UploadState>((set, get) => ({
   resetUploads: () => {
     for (const t of get().tasks) { bumpGen(t.id); try { t.xhr?.abort(); } catch { /* ignore */ } }
     batchIds = new Set();
+    taskTrackers.clear(); confirmedByTask.clear(); batchTracker.reset();
     try { localStorage.removeItem(LS_KEY); } catch { /* ignore */ }
     clearProgress('uploads');
     backgroundUploadStop();
-    set({ tasks: [] });
+    set({ tasks: [], batchSpeed: undefined, batchEta: undefined });
   },
 
   pauseTask: (id) => {
     const task = get().tasks.find(t => t.id === id);
     if (task && task.status === 'uploading') {
       bumpGen(id);
+      // Paused time must not drag the measured speed down.
+      taskTrackers.get(id)?.resetClock(); batchTracker.resetClock();
       if (task.xhr) {
         task.xhr.abort(); // Abort current chunk/upload
       }
@@ -188,12 +230,18 @@ export const useUploadStore = create<UploadState>((set, get) => ({
     const task = get().tasks.find(t => t.id === id);
     if (task && (task.status === 'paused' || task.status === 'pending' || task.status === 'error')) {
       const gen = bumpGen(id);
-      if (get().tasks.filter(t => t.status === 'uploading').length >= UPLOAD_CONCURRENCY) {
+      const usedSlots = get().tasks.filter(t => t.status === 'uploading')
+        .reduce((a, t) => a + uploadSlotCost(t.totalBytes), 0);
+      if (usedSlots > 0 && usedSlots + uploadSlotCost(task.totalBytes) > UPLOAD_SLOT_BUDGET) {
         set(state => ({ tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'pending' } : t) }));
         return;
       }
+      // Fresh upload (no resumable session): confirmed baseline is 0, so
+      // even a small file completing in one chunk counts toward speed.
+      // Resumed uploads get their baseline from the offset query instead.
+      if (!task.uploadUrl && !confirmedByTask.has(id)) noteConfirmed(id, 0, Date.now());
       set(state => ({
-        tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'uploading', pausedByUser: false, lastProgressAt: Date.now() } : t)
+        tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'uploading', pausedByUser: false, speed: undefined, eta: undefined, lastProgressAt: Date.now() } : t)
       }));
       
       let uploadUrl = task.uploadUrl;
@@ -242,15 +290,14 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         return;
       }
 
-      // Chunked resumable upload with ADAPTIVE chunk size: start at
-      // 8 MB, grow up to 64 MB while chunks complete quickly (fewer
-      // round-trip gaps between chunks = sustained speed on fast
-      // links), shrink back on slow/failed chunks. All sizes are
-      // multiples of 256 KB as Drive requires. If the tab/app is
-      // frozen or the network drops, we ask Google for the current
-      // offset and continue from there instead of starting over.
-      let chunkSize = 8 * 1024 * 1024;
-      const MIN_CHUNK = 4 * 1024 * 1024, MAX_CHUNK = 64 * 1024 * 1024;
+      // Chunked resumable upload with ADAPTIVE chunk size targeting
+      // ~4s of data per chunk at the confirmed rate (4–32 MB, multiples
+      // of 256 KB as Drive requires): small enough not to buffer far
+      // ahead of the uplink or cost much to re-send, large enough that
+      // round-trip gaps between chunks do not sag sustained speed.
+      // If the tab/app is frozen or the network drops, we ask Google
+      // for the current offset and continue from there.
+      let chunkSize = 16 * 1024 * 1024;
       const queryOffset = async (): Promise<number | 'done'> => {
         try {
           const q = await fetch(uploadUrl!, { method: 'PUT', headers: { 'Content-Range': `bytes */${task.file.size}` } });
@@ -266,7 +313,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         if (isStale(id, gen)) return;
         if (q === 'done') { get().setTaskStatus(id, 'completed'); dropSession(task.file.name, task.file.size); return; }
         offset = q;
-        if (offset > 0) get().updateTaskProgress(id, offset);
+        if (offset > 0) get().updateTaskProgress(id, offset, true);
       }
       let failures = 0;
       while (offset < task.file.size) {
@@ -301,19 +348,16 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         if (!after || after.pausedByUser || after.status === 'paused' || after.status === 'canceled') return;
         if (result.ok || result.status === 308) {
           failures = 0;
-          // Grow chunk when it flew, shrink when it crawled.
           const chunkSecs = Math.max(0.1, (Date.now() - chunkStartedAt) / 1000);
-          const chunkRate = (endByte - offset) / chunkSecs;
-          if (chunkSecs < 4 && chunkSize < MAX_CHUNK) chunkSize = Math.min(MAX_CHUNK, chunkSize * 2);
-          else if (chunkRate < 512 * 1024 && chunkSize > MIN_CHUNK) chunkSize = Math.max(MIN_CHUNK, chunkSize / 2);
+          chunkSize = adaptiveChunkSize(endByte - offset, chunkSecs);
           if (result.ok && endByte >= task.file.size) {
-            get().updateTaskProgress(id, task.file.size);
+            get().updateTaskProgress(id, task.file.size, true);
             get().setTaskStatus(id, 'completed');
             try { const fid = JSON.parse(result.body || '{}').id; const t = get().tasks.find(x => x.id === id); if (t) maybeAnalyzeUploaded(t.file, t.driveId, fid); } catch {}
             return;
           }
           offset = endByte;
-          get().updateTaskProgress(id, offset);
+          get().updateTaskProgress(id, offset, true); // Google confirmed this chunk (308)
           continue;
         }
         // Network error / frozen tab / 5xx: re-sync offset with Google and retry.
@@ -325,7 +369,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         const q = await queryOffset();
         if (isStale(id, gen)) return;
         if (q === 'done') { get().setTaskStatus(id, 'completed'); dropSession(task.file.name, task.file.size); return; }
-        if (q > 0) { offset = q; get().updateTaskProgress(id, offset); }
+        if (q > 0) { offset = q; get().updateTaskProgress(id, offset, true); }
       }
       if (offset >= task.file.size && !isStale(id, gen)) get().setTaskStatus(id, 'completed');
     }
@@ -335,6 +379,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
     const task = get().tasks.find(t => t.id === id);
     if (task) {
       bumpGen(id);
+      taskTrackers.delete(id); confirmedByTask.delete(id);
       if (task.xhr) task.xhr.abort();
       set(state => ({
         tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'canceled', pausedByUser: true } : t)
@@ -350,43 +395,41 @@ export const useUploadStore = create<UploadState>((set, get) => ({
     }));
   },
 
-  updateTaskProgress: (id, uploadedBytes) => {
+  updateTaskProgress: (id, uploadedBytes, confirmed = false) => {
+    const now = Date.now();
+    const task = get().tasks.find(t => t.id === id);
+    if (!task) return;
+    // Confirmed bytes drive speed; XHR progress bytes only drive the
+    // percentage (browser buffering makes them run ahead of the wire).
+    const confirmedSpeed = confirmed
+      ? noteConfirmed(id, Math.min(Math.max(0, uploadedBytes), task.totalBytes), now)
+      : undefined;
     set(state => ({
       tasks: state.tasks.map(t => {
-        if (t.id === id) {
-          const progress = t.totalBytes > 0 ? Math.min(100, Math.round((uploadedBytes / t.totalBytes) * 100)) : 100;
-          const now = Date.now();
-          // Speed from a proper sampling window (>=0.5s). The sample
-          // point only advances when a speed is actually computed —
-          // previously every tiny progress event reset the clock while
-          // bytes kept moving, so displayed speed kept sagging even
-          // when the real upload rate was steady.
-          let speed = t.speed;
-          const sample = speedSamples.get(id);
-          if (!sample || uploadedBytes < sample.bytes) speedSamples.set(id, { bytes: uploadedBytes, at: now });
-          else {
-            const dt = (now - sample.at) / 1000;
-            if (dt >= 0.5) {
-              const instant = (uploadedBytes - sample.bytes) / dt;
-              speed = speed ? speed * 0.5 + instant * 0.5 : instant;
-              speedSamples.set(id, { bytes: uploadedBytes, at: now });
-            }
-          }
-          const eta = speed && speed > 0 ? (t.totalBytes - uploadedBytes) / speed : t.eta;
-          return { ...t, uploadedBytes, progress, speed, eta, lastProgressAt: now };
-        }
-        return t;
+        if (t.id !== id) return t;
+        // Displayed bytes never go backwards (a retry re-sync can report
+        // a lower offset while buffered bytes are re-sent).
+        const shown = Math.max(t.uploadedBytes, Math.min(Math.max(0, uploadedBytes), t.totalBytes || uploadedBytes));
+        const progress = t.totalBytes > 0 ? Math.min(100, Math.round((shown / t.totalBytes) * 100)) : 100;
+        const speed = confirmed ? confirmedSpeed : taskTrackers.get(id)?.speedAt(now);
+        const confirmedBytes = confirmedByTask.get(id) ?? 0;
+        const eta = speed && speed > 0 ? Math.max(0, t.totalBytes - confirmedBytes) / speed : undefined;
+        return { ...t, uploadedBytes: shown, progress, speed, eta, lastProgressAt: now };
       })
     }));
     reportUploadProgress(get().tasks);
   },
-
   setTaskStatus: (id, status, error) => {
     const t0 = get().tasks.find(t => t.id === id);
     if (t0 && (status === 'completed' || status === 'canceled')) dropSession(t0.file.name, t0.file.size);
     const wasFinal = t0 && (t0.status === 'completed' || t0.status === 'error' || t0.status === 'canceled');
+    if (status === 'completed' && t0) noteConfirmed(id, t0.totalBytes, Date.now());
     set(state => ({
-      tasks: state.tasks.map(t => t.id === id ? { ...t, status, error } : t)
+      tasks: state.tasks.map(t => t.id === id ? {
+        ...t, status, error,
+        ...(status === 'completed' ? { uploadedBytes: t.totalBytes, progress: 100 } : {}),
+        ...(status !== 'uploading' ? { speed: undefined, eta: undefined } : {}),
+      } : t)
     }));
     if (status === 'completed' || status === 'error' || status === 'canceled') get().pumpQueue();
     // No per-file toasts (they stacked up on large batches). The compact
@@ -403,6 +446,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         const body = done === 1 && failed === 0 ? `Upload complete: ${t0.file.name}`
           : failed > 0 && done === 0 ? `Upload failed: ${failed} file${failed === 1 ? '' : 's'} could not be uploaded.`
           : `Uploads finished: ${done} uploaded${failed ? `, ${failed} failed` : ''}.`;
+        set({ batchSpeed: undefined, batchEta: undefined });
         notifyDone(failed ? 'Uploads finished' : 'Upload complete', body, failed ? 'error' : 'success', 'uploads');
         clearProgress('uploads');
         backgroundUploadStop();

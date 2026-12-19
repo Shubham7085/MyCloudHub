@@ -12,7 +12,7 @@ const fmtTime = (s?: number) => {
 };
 
 export function UploadManager() {
-  const { tasks, pauseTask, resumeTask, cancelTask, clearCompleted, addTasks } = useUploadStore();
+  const { tasks, batchSpeed, batchEta, pauseTask, resumeTask, cancelTask, clearCompleted, addTasks } = useUploadStore();
   const [saved, setSaved] = useState(() => getSavedSessions());
   const fileRef = useRef<HTMLInputElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -69,8 +69,10 @@ export function UploadManager() {
   const totalBytes = visible.reduce((a, t) => a + t.totalBytes, 0);
   const uploadedBytes = visible.reduce((a, t) => a + (t.status === 'completed' ? t.totalBytes : t.uploadedBytes), 0);
   const pct = totalBytes > 0 ? Math.min(100, Math.round((uploadedBytes / totalBytes) * 100)) : (allDone ? 100 : 0);
-  const speed = active.reduce((a, t) => a + (t.speed || 0), 0);
-  const eta = speed > 0 ? (totalBytes - uploadedBytes) / speed : undefined;
+  // Same confirmed-bytes aggregate the notification shows — never a sum
+  // of per-file buffered-progress samples (that read ~2x too high).
+  const speed = batchSpeed;
+  const eta = batchEta;
   const R = 26, CIRC = 2 * Math.PI * R;
   const current = active[0] || errors[0] || completed[completed.length - 1];
 
@@ -113,8 +115,8 @@ export function UploadManager() {
               ))}
             </div>
             {visible.length > 50 && <p className="mt-2 text-[11px] font-bold text-muted-foreground">+{visible.length - 50} more files in queue</p>}
-            {!allDone && speed > 0 && (
-              <p className="mt-2.5 text-[11px] font-bold text-blue-600">{formatSize(speed)}/s · {fmtTime(eta)} · {formatSize(uploadedBytes)} of {formatSize(totalBytes)}</p>
+            {!allDone && active.length > 0 && (
+              <p className="mt-2.5 text-[11px] font-bold text-blue-600">{speed && speed > 0 ? `${formatSize(speed)}/s · ${fmtTime(eta)}` : 'Calculating speed…'} · {formatSize(uploadedBytes)} of {formatSize(totalBytes)}</p>
             )}
           </motion.div>
         )}
