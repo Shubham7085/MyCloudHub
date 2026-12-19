@@ -38,6 +38,7 @@ const TermsPage = lazyPage(() => import('./pages/Legal').then(m => ({ default: m
 const AboutPage = lazyPage(() => import('./pages/Legal').then(m => ({ default: m.AboutPage })));
 const SharePage = lazyPage(() => import('./pages/SharePage').then(m => ({ default: m.SharePage })));
 const OAuthComplete = lazyPage(() => import('./pages/OAuthComplete').then(m => ({ default: m.OAuthComplete })));
+const Albums = lazyPage(() => import('./pages/Albums').then(m => ({ default: m.Albums })));
 const Vault = lazyPage(() => import('./pages/Vault').then(m => ({ default: m.Vault })));
 import { ThemeProvider } from './components/ThemeProvider';
 import { UploadManager } from './components/dashboard/UploadManager';
@@ -100,6 +101,7 @@ function AppContent() {
             <Route path="/category/:type" element={<CategoryView />} />
             <Route path="/trash" element={<CrossDriveView mode="trash" />} />
             <Route path="/vault" element={<Vault />} />
+            <Route path="/albums" element={<Albums />} />
             <Route path="/settings" element={<Navigate to="/profile" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

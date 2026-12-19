@@ -431,6 +431,114 @@ router.delete('/history/:id', requireAuth, async (req: AuthRequest, res) => {
 });
 
 
+
+// ---- Memories (On this day) + Albums ----
+// Memories: photos/videos created on today's month/day in earlier years,
+// across all connected drives. Client sends its local month/day/year.
+router.get('/memories', requireAuth, async (req: AuthRequest, res) => {
+  const month = Math.min(12, Math.max(1, parseInt(String(req.query.month || ''), 10) || new Date().getUTCMonth() + 1));
+  const day = Math.min(31, Math.max(1, parseInt(String(req.query.day || ''), 10) || new Date().getUTCDate()));
+  const year = parseInt(String(req.query.year || ''), 10) || new Date().getUTCFullYear();
+  try {
+    const driveDocs = await ownDrives(req);
+    const per = await Promise.all(driveDocs.map(async (doc) => {
+      const driveRecord = doc.data();
+      try {
+        const drive = google.drive({ version: 'v3', auth: getDriveAuth(req, doc, driveRecord) });
+        const out: any[] = []; let pageToken: string | undefined;
+        do {
+          const r = await drive.files.list({
+            q: "trashed = false and (mimeType contains 'image/' or mimeType contains 'video/')",
+            fields: 'nextPageToken, files(id,name,mimeType,size,createdTime,modifiedTime)',
+            pageSize: 1000, pageToken,
+          });
+          out.push(...(r.data.files || [])); pageToken = r.data.nextPageToken || undefined;
+        } while (pageToken && out.length < 20000);
+        return out.map(f => ({ ...f, driveId: driveRecord.id || doc.id, driveName: driveRecord.name }));
+      } catch { return []; }
+    }));
+    let files = per.flat().filter(f => {
+      const d = new Date(f.createdTime || f.modifiedTime || '');
+      return !isNaN(d.getTime()) && d.getUTCMonth() + 1 === month && d.getUTCDate() === day && d.getUTCFullYear() < year;
+    });
+    if (!validVaultToken(req.user!.id, vaultTokenOf(req))) {
+      const hidden = await hiddenVaultSet(req);
+      if (hidden.size) files = files.filter(f => !hidden.has(vaultKey(f.driveId, f.id)));
+    }
+    const groups: Record<string, any[]> = {};
+    for (const f of files) {
+      const y = new Date(f.createdTime || f.modifiedTime).getUTCFullYear();
+      (groups[y] = groups[y] || []).push(f);
+    }
+    const memories = Object.entries(groups)
+      .map(([y, items]) => ({ year: Number(y), yearsAgo: year - Number(y), items: items.slice(0, 60) }))
+      .sort((a, b) => a.yearsAgo - b.yearsAgo);
+    res.json({ memories, month, day, year });
+  } catch (error) { console.error('Memories error:', error); res.status(500).json({ error: 'Could not load memories' }); }
+});
+
+// Albums live in Firestore; items only reference Drive files (nothing is
+// copied or moved in Drive when a photo is added/removed).
+const albumView = (d: any, id: string) => ({ id, name: d.name, items: Array.isArray(d.items) ? d.items : [], itemCount: Array.isArray(d.items) ? d.items.length : 0, created_at: d.created_at, updated_at: d.updated_at });
+async function ownAlbum(req: AuthRequest, id: string) {
+  const doc = await db.collection('albums').doc(id).get();
+  if (!doc.exists || doc.data()!.user_id !== req.user!.id) return null;
+  return doc;
+}
+router.get('/albums', requireAuth, async (req: AuthRequest, res) => {
+  const snap = await db.collection('albums').where('user_id', '==', req.user!.id).get();
+  const albums = snap.docs.map(d => albumView(d.data(), d.id))
+    .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+  res.json({ albums });
+});
+router.post('/albums', requireAuth, async (req: AuthRequest, res) => {
+  const name = String(req.body?.name || '').trim().slice(0, 80);
+  if (!name) return res.status(400).json({ error: 'Album name is required.' });
+  const ref = db.collection('albums').doc();
+  const data = { user_id: req.user!.id, name, items: [], created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+  await ref.set(data);
+  res.json({ album: albumView(data, ref.id) });
+});
+router.patch('/albums/:id', requireAuth, async (req: AuthRequest, res) => {
+  const doc = await ownAlbum(req, req.params.id);
+  if (!doc) return res.status(404).json({ error: 'Album not found' });
+  const name = String(req.body?.name || '').trim().slice(0, 80);
+  if (!name) return res.status(400).json({ error: 'Album name is required.' });
+  await doc.ref.update({ name, updated_at: new Date().toISOString() });
+  res.json({ album: albumView({ ...doc.data(), name }, doc.id) });
+});
+router.delete('/albums/:id', requireAuth, async (req: AuthRequest, res) => {
+  const doc = await ownAlbum(req, req.params.id);
+  if (!doc) return res.status(404).json({ error: 'Album not found' });
+  await doc.ref.delete();
+  res.json({ success: true });
+});
+router.post('/albums/:id/items', requireAuth, async (req: AuthRequest, res) => {
+  const doc = await ownAlbum(req, req.params.id);
+  if (!doc) return res.status(404).json({ error: 'Album not found' });
+  const incoming = Array.isArray(req.body?.items) ? req.body.items.slice(0, 500) : [];
+  const validDriveIds = new Set((await ownDrives(req)).map(d => d.data().id || d.id));
+  const items = Array.isArray(doc.data()!.items) ? [...doc.data()!.items] : [];
+  const seen = new Set(items.map((i: any) => `${i.driveId}_${i.fileId}`));
+  let added = 0;
+  for (const raw of incoming) {
+    const driveId = String(raw?.driveId || ''), fileId = String(raw?.fileId || raw?.id || '');
+    if (!validDriveIds.has(driveId) || !fileId || seen.has(`${driveId}_${fileId}`) || items.length >= 2000) continue;
+    seen.add(`${driveId}_${fileId}`); added++;
+    items.push({ driveId, fileId, name: String(raw?.name || '').slice(0, 200), mimeType: String(raw?.mimeType || ''), addedAt: new Date().toISOString() });
+  }
+  await doc.ref.update({ items, updated_at: new Date().toISOString() });
+  res.json({ success: true, added, album: albumView({ ...doc.data(), items }, doc.id) });
+});
+router.delete('/albums/:id/items/:driveId/:fileId', requireAuth, async (req: AuthRequest, res) => {
+  const doc = await ownAlbum(req, req.params.id);
+  if (!doc) return res.status(404).json({ error: 'Album not found' });
+  const items = (Array.isArray(doc.data()!.items) ? doc.data()!.items : [])
+    .filter((i: any) => !(i.driveId === req.params.driveId && i.fileId === req.params.fileId));
+  await doc.ref.update({ items, updated_at: new Date().toISOString() });
+  res.json({ success: true, album: albumView({ ...doc.data(), items }, doc.id) });
+});
+
 // ---- Private Vault (password-locked hidden files/folders) ----
 // Vault items stay in Google Drive; MyCloudHub hides them from every list,
 // search and content route until the vault password unlocks a short-lived
