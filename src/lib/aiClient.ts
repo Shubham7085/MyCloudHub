@@ -33,8 +33,21 @@ export async function analyzeImageFile(file: { id: string; driveId: string; name
     body: JSON.stringify({ driveId: file.driveId, fileId: file.id, name: file.name, mimeType: file.mimeType, size: file.size || '', imageBase64 }),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'AI analyze nahi ho paya');
+  if (!res.ok) { const err: any = new Error(data.error || 'AI analyze nahi ho paya'); err.code = data.code || ''; err.status = res.status; throw err; }
   return data.ai as AiResult;
+}
+
+// Keys `${driveId}_${fileId}` of photos already AI-tagged (bulk skip list).
+export async function fetchAiIndexed(): Promise<Set<string>> {
+  const res = await fetch('/api/drives/ai/indexed', { credentials: 'include' });
+  if (!res.ok) return new Set();
+  const data = await res.json().catch(() => ({}));
+  return new Set<string>(data.indexed || []);
+}
+
+// Gemini free-quota / app rate-limit — bulk run should pause, not fail.
+export function isQuotaError(e: any): boolean {
+  return e?.status === 429 || e?.code === 'GEMINI_429' || /free limit|rate limit|too many/i.test(String(e?.message || ''));
 }
 
 // Fire-and-forget after a successful image upload, only if the user turned

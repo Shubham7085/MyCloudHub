@@ -288,6 +288,12 @@ async function aiEnabledFor(userId: string): Promise<boolean> {
 router.get('/ai/status', requireAuth, async (req: AuthRequest, res) => {
   res.json({ configured: !!geminiKey(), enabled: await aiEnabledFor(req.user!.id), model: geminiModel() });
 });
+router.get('/ai/indexed', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const idx = await db.collection('aiFileIndex').where('user_id', '==', req.user!.id).get();
+    res.json({ indexed: idx.docs.map(d => { const x: any = d.data(); return `${x.driveId}_${x.fileId}`; }) });
+  } catch { res.json({ indexed: [] }); }
+});
 router.post('/ai/analyze', requireAuth, rateLimit({ windowMs: 3600000, max: 60 }), async (req: AuthRequest, res) => {
   const { driveId, fileId, name, mimeType, size, imageBase64 } = req.body || {};
   if (!validDriveId(driveId) || !validDriveId(fileId) || typeof imageBase64 !== 'string' || imageBase64.length > 900000)

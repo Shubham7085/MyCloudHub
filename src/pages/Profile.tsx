@@ -12,6 +12,7 @@ import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Avatar } from '../components/ui/Avatar';
 import { AvatarCropModal } from '../components/profile/AvatarCropModal';
+import { BulkAiAnalyze } from '../components/dashboard/BulkAiAnalyze';
 import { LogOut, User, Mail, Globe, Palette, Camera, HardDrive, ShieldCheck, Bell, Trash2, LayoutGrid, UploadCloud, ChevronRight, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -289,6 +290,7 @@ export function Profile() {
                 <span className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${prefs.aiEnabled ? 'translate-x-5' : ''}`} />
               </button>
             </div>
+            {prefs.aiEnabled && <BulkAiAnalyze />}
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium text-foreground flex items-center gap-2"><Bell className="w-4 h-4 text-amber-500" /> Notifications</span>
               <button role="switch" aria-checked={prefs.notifications} onClick={() => toggleNotifications(!prefs.notifications)}

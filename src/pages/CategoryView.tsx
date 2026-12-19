@@ -5,6 +5,7 @@ import { Image as ImageIcon, Video, FileText, Music, FileUp, Copy, Trash2, HardD
 import { FileFilterBar } from '../components/dashboard/FileFilterBar';
 import { applyFileFilters, defaultFilters, FileFilterState } from '../lib/fileFilters';
 import { analyzeImageFile } from '../lib/aiClient';
+import { BulkAiAnalyze } from '../components/dashboard/BulkAiAnalyze';
 import { usePrefsStore } from '../store/prefsStore';
 import { BackButton } from '../components/ui/BackButton';
 import { Button } from '../components/ui/Button';
@@ -142,6 +143,7 @@ export function CategoryView() {
         </div>
       </div>
 
+      {category === 'images' && aiEnabled && <BulkAiAnalyze onTagged={(f, caption, tags) => setAiInfo(p => ({ ...p, [f.id]: caption + (tags.length ? ' • ' + tags.join(', ') : '') }))} />}
       <FileFilterBar value={filters} onChange={setFilters} drives={driveOptions} />
       {loading ? (
         <div className="glass rounded-[1.75rem] p-4 space-y-3">
