@@ -832,94 +832,127 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
   res.json({ results: allResults, total: allResults.length, hasMore });
 });
 
-// Short in-memory cache for cross-drive lists: dashboard/category opens
-// were re-listing every file on every drive (slow on phone). 45s TTL,
-// keyed by user+mode; mutations are visible after TTL or ?fresh=1.
+// Short in-memory cache for cross-drive lists. Fresh for 45s, retained for
+// 15 minutes as a stale fallback so a slow Drive cannot blank the app.
+// Vault state is part of the key: locked/unlocked lists must never mix.
 const allModeCache = new Map<string, { at: number; files: any[] }>();
-// 6. Cross-drive queries
+const ALL_MODES: Record<string, { q: string; orderBy: string }> = {
+  recent: { q: 'trashed = false', orderBy: 'modifiedTime desc' },
+  starred: { q: 'starred = true and trashed = false', orderBy: 'modifiedTime desc' },
+  trash: { q: 'trashed = true', orderBy: 'modifiedTime desc' },
+  shared: { q: 'sharedWithMe = true and trashed = false', orderBy: 'sharedWithMeTime desc' },
+  all: { q: 'trashed = false', orderBy: 'modifiedTime desc' },
+};
+async function listDrivePage(req: AuthRequest, doc: any, mode: string, pageToken: string | undefined, pageSize: number) {
+  const driveRecord = doc.data();
+  const drive = google.drive({ version: 'v3', auth: getDriveAuth(req, doc, driveRecord) });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response: any = await drive.files.list({
+      q: ALL_MODES[mode].q, orderBy: ALL_MODES[mode].orderBy, pageToken,
+      // owners omitted: details endpoint fetches it; smaller/faster payload.
+      fields: 'nextPageToken, files(id, name, mimeType, size, modifiedTime, trashedTime, thumbnailLink, webViewLink, md5Checksum)',
+      pageSize,
+    }, { signal: controller.signal, timeout: 8000 } as any);
+    return {
+      files: (response.data.files || []).map((f: any) => ({ ...f, driveName: driveRecord.name, driveId: driveRecord.id || doc.id })),
+      nextPageToken: response.data.nextPageToken || undefined,
+    };
+  } finally { clearTimeout(timer); }
+}
+async function filterVault(req: AuthRequest, files: any[]) {
+  if (validVaultToken(req.user!.id, vaultTokenOf(req))) return files;
+  const hidden = await hiddenVaultSet(req);
+  return hidden.size ? files.filter(f => !hidden.has(vaultKey(f.driveId, f.id))) : files;
+}
+const encodeCursor = (tokens: Record<string, string | null>) => Buffer.from(JSON.stringify({ tokens })).toString('base64url');
+function decodeCursor(raw: unknown): Record<string, string | null> {
+  try {
+    const parsed = JSON.parse(Buffer.from(String(raw || ''), 'base64url').toString('utf8'));
+    if (!parsed || typeof parsed.tokens !== 'object') return {};
+    const out: Record<string, string | null> = {};
+    for (const [k, v] of Object.entries(parsed.tokens)) if (typeof v === 'string' || v === null) out[k] = v as any;
+    return out;
+  } catch { return {}; }
+}
+
+// 6. Cross-drive queries. Supports ?paginated=1&pageSize=250&cursor=... :
+// one page per Drive per request, partial results if a Drive times out.
 router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
   const { mode } = req.params;
-  const cacheKey = `${req.user!.id}:${mode}`;
+  if (!ALL_MODES[mode]) return res.json({ files: [], hasMore: false, nextCursor: null, partial: false, failedDrives: [] });
+  const vaultOpen = validVaultToken(req.user!.id, vaultTokenOf(req));
+  const cacheKey = `${req.user!.id}:${mode}:${vaultOpen ? 'open' : 'locked'}`;
   const limit = Math.min(20000, Math.max(0, parseInt(String(req.query.limit || '0'), 10) || 0));
-  if (req.query.fresh !== '1') {
-    const hit = allModeCache.get(cacheKey);
-    if (hit && Date.now() - hit.at < 45000) {
-      res.setHeader('Cache-Control', 'private, max-age=30');
-      return res.json({ files: limit ? hit.files.slice(0, limit) : hit.files, cached: true });
-    }
-  }
-  const driveDocs = await ownDrives(req);
-
-  try {
-    const promises = driveDocs.map(async (doc) => {
-      const driveRecord = doc.data();
-      try {
-        const oauth2Client = getDriveAuth(req, doc, driveRecord);
-        const drive = google.drive({ version: 'v3', auth: oauth2Client });
-
-        let q = '';
-        let orderBy = '';
-        switch(mode) {
-          case 'recent':
-            q = 'trashed = false';
-            orderBy = 'modifiedTime desc';
-            break;
-          case 'starred':
-            q = 'starred = true and trashed = false';
-            orderBy = 'modifiedTime desc';
-            break;
-          case 'trash':
-            q = 'trashed = true';
-            orderBy = 'modifiedTime desc';
-            break;
-          case 'shared':
-            q = 'sharedWithMe = true and trashed = false';
-            orderBy = 'sharedWithMeTime desc';
-            break;
-          case 'all':
-            q = 'trashed = false';
-            orderBy = 'modifiedTime desc';
-            break;
-          default:
-            return [];
-        }
-
-        // Load ALL files (paginated) so duplicates/categories are complete
-        // and deleted copies cannot "reappear" as the next page surfaces.
-        const out: any[] = [];
-        let pageToken: string | undefined;
-        do {
-          const response = await drive.files.list({
-            q, orderBy, pageToken,
-            fields: 'nextPageToken, files(id, name, mimeType, size, modifiedTime, trashedTime, thumbnailLink, webViewLink, owners, md5Checksum)',
-            pageSize: 1000,
-          });
-          out.push(...(response.data.files || []));
-          pageToken = response.data.nextPageToken || undefined;
-        } while (pageToken && out.length < 20000);
-        return out.map(f => ({ ...f, driveName: driveRecord.name, driveId: driveRecord.id || doc.id }));
-      } catch (err) {
-        console.error(`Query failed for drive ${driveRecord.id}`, err);
-        if (isInvalidGrant(err)) await doc.ref.update({ status: 'error' }).catch(() => {});
-        return [];
-      }
-    });
-
-    const resultsArray = await Promise.all(promises);
-    let allFiles = resultsArray.flat();
-
-    if (!validVaultToken(req.user!.id, vaultTokenOf(req))) {
-      const hidden = await hiddenVaultSet(req);
-      if (hidden.size) allFiles = allFiles.filter(f => !hidden.has(vaultKey(f.driveId, f.id)));
-    }
-    allFiles.sort((a, b) => new Date(b.modifiedTime).getTime() - new Date(a.modifiedTime).getTime());
-
-    allModeCache.set(cacheKey, { at: Date.now(), files: allFiles });
+  const paginated = req.query.paginated === '1';
+  const stale = allModeCache.get(cacheKey);
+  if (!paginated && req.query.fresh !== '1' && stale && Date.now() - stale.at < 45000) {
     res.setHeader('Cache-Control', 'private, max-age=30');
-    res.json({ files: limit ? allFiles.slice(0, limit) : allFiles });
+    return res.json({ files: limit ? stale.files.slice(0, limit) : stale.files, cached: true, partial: false, failedDrives: [] });
+  }
+  try {
+    const driveDocs = await ownDrives(req);
+    if (paginated) {
+      const pageSize = Math.min(500, Math.max(50, parseInt(String(req.query.pageSize || '250'), 10) || 250));
+      const incoming = decodeCursor(req.query.cursor);
+      const hasCursor = !!req.query.cursor;
+      const nextTokens: Record<string, string | null> = {};
+      const failedDrives: string[] = [];
+      const pages = await Promise.all(driveDocs.map(async (doc) => {
+        const driveId = doc.data().id || doc.id;
+        const token = hasCursor ? incoming[driveId] : undefined;
+        if (hasCursor && token === null) { nextTokens[driveId] = null; return []; }
+        try {
+          const page = await listDrivePage(req, doc, mode, token || undefined, pageSize);
+          nextTokens[driveId] = page.nextPageToken || null;
+          return page.files;
+        } catch (err) {
+          console.error(`Query page failed for drive ${driveId}`, err);
+          if (isInvalidGrant(err)) await doc.ref.update({ status: 'error' }).catch(() => {});
+          failedDrives.push(doc.data().name || 'Google Drive');
+          nextTokens[driveId] = null; // skip this Drive for this scan; retry rescans
+          return [];
+        }
+      }));
+      let files = await filterVault(req, pages.flat());
+      files.sort((a, b) => new Date(b.modifiedTime).getTime() - new Date(a.modifiedTime).getTime());
+      const hasMore = Object.values(nextTokens).some(Boolean);
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.json({ files, hasMore, nextCursor: hasMore ? encodeCursor(nextTokens) : null, partial: failedDrives.length > 0, failedDrives });
+    }
+
+    const failedDrives: string[] = [];
+    const resultsArray = await Promise.all(driveDocs.map(async (doc) => {
+      const out: any[] = [];
+      let pageToken: string | undefined;
+      try {
+        do {
+          const page = await listDrivePage(req, doc, mode, pageToken, 1000);
+          out.push(...page.files);
+          pageToken = page.nextPageToken;
+        } while (pageToken && out.length < 20000);
+      } catch (err) {
+        console.error(`Query failed for drive ${doc.data().id || doc.id}`, err);
+        if (isInvalidGrant(err)) await doc.ref.update({ status: 'error' }).catch(() => {});
+        failedDrives.push(doc.data().name || 'Google Drive');
+      }
+      return out; // partial pages already fetched are kept
+    }));
+    let allFiles = await filterVault(req, resultsArray.flat());
+    allFiles.sort((a, b) => new Date(b.modifiedTime).getTime() - new Date(a.modifiedTime).getTime());
+    if (!allFiles.length && failedDrives.length && stale && Date.now() - stale.at < 15 * 60 * 1000) {
+      return res.json({ files: limit ? stale.files.slice(0, limit) : stale.files, cached: true, stale: true, partial: true, failedDrives });
+    }
+    if (!failedDrives.length) allModeCache.set(cacheKey, { at: Date.now(), files: allFiles });
+    res.setHeader('Cache-Control', 'private, max-age=30');
+    return res.json({ files: limit ? allFiles.slice(0, limit) : allFiles, partial: failedDrives.length > 0, failedDrives });
   } catch (err) {
     console.error('Cross-drive query error:', err);
-    res.status(500).json({ error: 'Internal server error' });
+    if (stale && Date.now() - stale.at < 15 * 60 * 1000) {
+      return res.json({ files: limit ? stale.files.slice(0, limit) : stale.files, cached: true, stale: true, partial: true, failedDrives: [] });
+    }
+    return res.status(500).json({ error: 'Internal server error' });
   }
 });
 

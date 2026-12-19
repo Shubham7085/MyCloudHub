@@ -23,11 +23,82 @@ export type SmartCategoryKey = 'images' | 'videos' | 'documents' | 'audio' | 'la
 
 export const LARGE_FILE_BYTES = 100 * 1024 * 1024;
 
-export async function fetchAllDriveFiles(): Promise<SmartFile[]> {
-  const res = await fetch('/api/drives/all/all', { credentials: 'include', cache: 'no-store' });
-  if (!res.ok) throw new Error('Failed to load files');
-  const data = await res.json();
-  return (data.files || []) as SmartFile[];
+export interface DriveFilesProgress {
+  files: SmartFile[];
+  complete: boolean;
+  partial: boolean;
+  cached?: boolean;
+  failedDrives?: string[];
+}
+
+const CACHE_KEY = 'mch-dashboard-cache';
+function cachedFiles(): SmartFile[] {
+  try {
+    const d = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
+    if (!Array.isArray(d.files) || Date.now() - Number(d.at || 0) > 15 * 60 * 1000) return [];
+    return d.files;
+  } catch { return []; }
+}
+function saveCache(files: SmartFile[]) {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ files: files.slice(0, 2000), at: Date.now() })); } catch {}
+}
+async function fetchPage(cursor: string | null): Promise<any> {
+  let lastError: any;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    try {
+      const qs = new URLSearchParams({ paginated: '1', pageSize: '250' });
+      if (cursor) qs.set('cursor', cursor);
+      const res = await fetch(`/api/drives/all/all?${qs}`, { credentials: 'include', cache: 'no-store', signal: controller.signal });
+      if (!res.ok) throw new Error(`Failed to load files (${res.status})`);
+      return await res.json();
+    } catch (e) {
+      lastError = e;
+      if (attempt < 2) await new Promise(r => setTimeout(r, 700 * (attempt + 1)));
+    } finally { clearTimeout(timer); }
+  }
+  throw lastError || new Error('Failed to load files');
+}
+
+// Progressive cross-drive load: cached files first, then one page from every
+// Drive at a time. A slow/failed page never discards files already received.
+export async function fetchAllDriveFiles(onProgress?: (p: DriveFilesProgress) => void): Promise<SmartFile[]> {
+  const cached = cachedFiles();
+  if (cached.length) onProgress?.({ files: cached, complete: false, partial: false, cached: true });
+  const byKey = new Map<string, SmartFile>();
+  let cursor: string | null = null;
+  let partial = false;
+  let failedDrives: string[] = [];
+  try {
+    for (let page = 0; page < 100; page++) {
+      const data = await fetchPage(cursor);
+      for (const f of (data.files || []) as SmartFile[]) byKey.set(`${f.driveId}:${f.id}`, f);
+      partial = partial || !!data.partial;
+      failedDrives = [...new Set([...failedDrives, ...(data.failedDrives || [])])];
+      const files = [...byKey.values()].sort((a, b) => new Date(b.modifiedTime).getTime() - new Date(a.modifiedTime).getTime());
+      const complete = !data.hasMore;
+      onProgress?.({ files, complete, partial, failedDrives });
+      if (complete) {
+        if (!partial && files.length) saveCache(files);
+        return files;
+      }
+      if (!data.nextCursor || data.nextCursor === cursor) throw new Error('Pagination stopped');
+      cursor = data.nextCursor;
+    }
+    throw new Error('Too many pages');
+  } catch (e) {
+    const files = [...byKey.values()];
+    if (files.length) {
+      onProgress?.({ files, complete: false, partial: true, failedDrives });
+      return files;
+    }
+    if (cached.length) {
+      onProgress?.({ files: cached, complete: false, partial: true, cached: true, failedDrives });
+      return cached;
+    }
+    throw e;
+  }
 }
 
 export interface DuplicateGroup {

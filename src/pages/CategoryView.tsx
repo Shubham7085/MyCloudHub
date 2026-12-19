@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { toast, confirmDialog } from '../store/toastStore';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Image as ImageIcon, Video, FileText, Music, FileUp, Copy, Trash2, HardDrive, Inbox, Sparkles, MoreVertical } from 'lucide-react';
@@ -33,6 +33,8 @@ export function CategoryView() {
   const [allFiles, setAllFiles] = useState<SmartFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [partial, setPartial] = useState(false);
+  const loadingRef = useRef(false);
   const [previewFile, setPreviewFile] = useState<PreviewableFile | null>(null);
   const [actionFile, setActionFile] = useState<SmartFile | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -57,13 +59,30 @@ export function CategoryView() {
   }, [category, allFiles]);
 
   const load = useCallback(async () => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     setLoading(true);
+    setError(null);
+    setPartial(false);
+    let received = false;
     try {
-      setAllFiles(await fetchAllDriveFiles());
-      setError(null);
+      const files = await fetchAllDriveFiles(progress => {
+        if (progress.files.length) received = true;
+        setAllFiles(progress.files);
+        setPartial(progress.partial);
+        // Show cached/first-page photos immediately; keep loading the rest.
+        if (progress.files.length) setLoading(false);
+      });
+      setAllFiles(files);
+      if (!files.length && !received) setError(null);
     } catch {
-      setError('Could not load files. Please try again.');
+      setAllFiles(prev => {
+        if (!prev.length) setError('Could not load files. Please try again.');
+        else setPartial(true);
+        return prev;
+      });
     } finally {
+      loadingRef.current = false;
       setLoading(false);
     }
   }, []);
@@ -161,14 +180,20 @@ export function CategoryView() {
         <div className="min-w-0">
           <h1 className="text-2xl font-extrabold tracking-tight text-foreground">{meta.label}</h1>
           <p className="text-sm text-muted-foreground font-medium">
-            {loading ? 'Loading…' : `${files.length} files • ${formatSize(totalSize)} • from all connected drives`}
+            {loading && !files.length ? 'Loading…' : `${files.length} files • ${formatSize(totalSize)} • from all connected drives`}
           </p>
         </div>
       </div>
 
       {category === 'images' && aiEnabled && <BulkAiAnalyze onTagged={(f, caption, tags) => setAiInfo(p => ({ ...p, [f.id]: caption + (tags.length ? ' • ' + tags.join(', ') : '') }))} />}
       <FileFilterBar value={filters} onChange={setFilters} drives={driveOptions} />
-      {loading ? (
+      {partial && !loading && (
+        <div className="glass rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+          <p className="text-sm font-medium text-amber-700 dark:text-amber-300">Some files could not be loaded. Showing the files we found.</p>
+          <Button variant="outline" size="sm" onClick={load}>Try Again</Button>
+        </div>
+      )}
+      {loading && allFiles.length === 0 ? (
         <div className="glass rounded-[1.75rem] p-4 space-y-3">
           {[0, 1, 2, 3, 4].map(i => (
             <div key={i} className="flex items-center gap-4">
@@ -178,7 +203,7 @@ export function CategoryView() {
             </div>
           ))}
         </div>
-      ) : error ? (
+      ) : error && allFiles.length === 0 ? (
         <div className="glass rounded-[1.75rem] p-10 text-center space-y-3">
           <p className="text-destructive font-semibold">{error}</p>
           <Button variant="outline" onClick={load}>Try Again</Button>
