@@ -127,8 +127,8 @@ export function Dashboard() {
     const media = get('images') + get('videos'), docs = get('documents');
     const categorized = categories.filter(c => ['images','videos','documents','audio'].includes(c.key)).reduce((a,c)=>a+c.size,0);
     return [
-      { label: 'Photos & Videos', size: media, dot: 'bg-blue-600' },
-      { label: 'Documents', size: docs, dot: 'bg-violet-500' },
+      { label: 'Media', size: media, dot: 'bg-blue-600' },
+      { label: 'Docs', size: docs, dot: 'bg-violet-500' },
       { label: 'Others', size: Math.max(0, categorized - media - docs), dot: 'bg-sky-300' },
     ];
   }, [categories]);
@@ -149,8 +149,8 @@ export function Dashboard() {
       {/* Hero — Design 1: large ring top center */}
       <section className="relative">
         <div className="absolute -top-10 right-0 w-72 h-72 bg-gradient-to-br from-blue-300/40 to-violet-300/40 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative flex flex-wrap items-start justify-between gap-3 max-w-full">
-          <div className="min-w-0">
+        <div className="relative grid grid-cols-[minmax(0,1fr)_minmax(0,11.25rem)] sm:grid-cols-[minmax(0,1fr)_minmax(0,13.5rem)] items-start gap-2 sm:gap-3 w-full max-w-full">
+          <div className="min-w-0 max-w-full overflow-hidden">
             <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-sm text-muted-foreground font-medium">Welcome <span className="align-middle">👋</span></motion.p>
             <motion.h1 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="text-[22px] leading-tight sm:text-4xl font-extrabold tracking-tight text-foreground break-words">{firstName}</motion.h1>
             <p className="text-[12px] sm:text-sm text-muted-foreground mt-1 font-medium">{drives.length > 0 ? 'Your files are safe and synced.' : 'Connect a drive to get started.'}</p>
@@ -162,18 +162,18 @@ export function Dashboard() {
               </div>
             )}
           </div>
-          <button onClick={() => navigate('/analytics')} className="flex items-center gap-2.5 glass-strong rounded-[1.5rem] px-3 py-2.5 text-left flex-1 min-w-0 max-w-[13.5rem] ml-auto active:scale-[0.98] transition-transform" aria-label="Storage details">
-            <span className="relative w-12 h-12 shrink-0">
+          <button onClick={() => navigate('/analytics')} className="flex items-center gap-2 glass-strong rounded-[1.5rem] px-2.5 py-2.5 text-left w-full min-w-0 max-w-full overflow-hidden active:scale-[0.98] transition-transform" aria-label="Storage details">
+            <span className="relative w-10 h-10 sm:w-12 sm:h-12 shrink-0">
               <svg viewBox="0 0 200 200" className="w-full h-full -rotate-90"><defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#2563eb" /><stop offset="100%" stopColor="#7c3aed" /></linearGradient></defs><circle cx="100" cy="100" r={R} fill="none" strokeWidth="22" className="stroke-muted" /><circle cx="100" cy="100" r={R} fill="none" stroke="url(#ringGrad)" strokeWidth="22" strokeLinecap="round" strokeDasharray={CIRC} strokeDashoffset={CIRC - (CIRC * Math.max(usedPct, totalUsed > 0 ? 2 : 0)) / 100} /></svg>
               <span className="absolute inset-0 flex items-center justify-center text-[10px] font-extrabold text-foreground">{usedPct < 1 && usedPct > 0 ? usedPct.toFixed(2) : usedPct.toFixed(0)}%</span>
             </span>
-            <span className="min-w-0">
-              <span className="block text-[13px] font-extrabold text-foreground leading-tight whitespace-nowrap">{formatSize(totalUsed)} <span className="text-muted-foreground font-semibold">of {formatSize(totalCapacity)}</span></span>
-              <span className="block text-[11px] text-blue-600 font-bold mt-0.5">{formatSize(Math.max(0, totalCapacity - totalUsed))} free · {drives.length} drives</span>
-              <span className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 max-w-[9.5rem]">{breakdown.map(b => <span key={b.label} className="flex items-center gap-1 text-[9px] leading-tight text-muted-foreground font-medium whitespace-nowrap"><span className={`w-1.5 h-1.5 shrink-0 rounded-full ${b.dot}`} />{formatSize(b.size)} {b.label}</span>)}</span>
+            <span className="min-w-0 flex-1 overflow-hidden">
+              <span className="block text-[12px] sm:text-[13px] font-extrabold text-foreground leading-tight whitespace-nowrap">{formatSize(totalUsed)} <span className="text-muted-foreground font-semibold">of {formatSize(totalCapacity)}</span></span>
+              <span className="block text-[10px] sm:text-[11px] text-blue-600 font-bold mt-0.5 whitespace-nowrap">{formatSize(Math.max(0, totalCapacity - totalUsed))} free · {drives.length} drives</span>
+              <span className="mt-1 flex flex-wrap gap-x-1.5 gap-y-0.5 max-w-full">{breakdown.map(b => <span key={b.label} className="flex items-center gap-1 text-[9px] leading-tight text-muted-foreground font-medium"><span className={`w-1.5 h-1.5 shrink-0 rounded-full ${b.dot}`} />{formatSize(b.size)} {b.label}</span>)}</span>
             </span>
           </button>
-          <div className="flex flex-wrap gap-2.5 w-full">
+          <div className="flex flex-wrap gap-2.5 w-full col-span-2">
             <Button onClick={handleUploadClick} className="gap-2 rounded-full px-5 h-11 shadow-lg shadow-indigo-500/25 bg-gradient-to-r from-blue-600 to-violet-600 hover:opacity-95 text-white border-0"><Upload className="w-4 h-4" /> Upload</Button>
             <Button variant="secondary" onClick={handleNewFolder} className="gap-2 rounded-full px-4 h-11 glass shadow-sm"><FolderPlus className="w-4 h-4 text-blue-600" /> New Folder</Button>
             <Button variant="outline" onClick={handleConnectDrive} className="gap-2 rounded-full px-4 h-11 glass shadow-sm"><Plus className="w-4 h-4" /> Connect Drive</Button>
@@ -193,15 +193,15 @@ export function Dashboard() {
             <motion.button key={c.key} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05, type: 'spring', stiffness: 300, damping: 26 }} onClick={c.onClick}
               className="relative text-left glass rounded-[1.4rem] p-3 sm:p-4 hover:-translate-y-0.5 active:scale-[0.97] transition-all group">
               <div className="flex items-center gap-2.5">
-                <div className={`relative w-10 h-10 sm:w-12 sm:h-12 shrink-0 rounded-2xl bg-gradient-to-br ${c.grad} shadow-md shadow-black/10 flex items-center justify-center text-white group-hover:scale-105 transition-transform`}>
+                <div className={`relative w-9 h-9 sm:w-12 sm:h-12 shrink-0 rounded-2xl bg-gradient-to-br ${c.grad} shadow-md shadow-black/10 flex items-center justify-center text-white group-hover:scale-105 transition-transform`}>
                   <c.icon className="w-6 h-6" strokeWidth={1.9} />
                   {!!c.badge && <span className="absolute -top-1.5 -right-1.5 bg-orange-500 text-white text-[11px] font-bold rounded-full min-w-6 h-6 px-1 flex items-center justify-center shadow">{c.badge}</span>}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-extrabold text-foreground leading-tight truncate">{c.label}</p>
+                  <p className="text-[13px] sm:text-sm font-extrabold text-foreground leading-tight break-words">{c.label}</p>
                   <p className="text-[11px] text-muted-foreground font-medium mt-0.5">{c.count.toLocaleString()} files · {formatSize(c.size)}</p>
                 </div>
-                <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+                <ChevronRight className="w-3.5 h-4 text-muted-foreground shrink-0 hidden min-[400px]:block" />
               </div>
               <div className="mt-3.5 h-1.5 rounded-full bg-muted overflow-hidden">
                 <div className={`h-full rounded-full bg-gradient-to-r ${c.grad} transition-all duration-700`} style={{ width: `${sharePct(c.size)}%` }} />
@@ -232,7 +232,7 @@ export function Dashboard() {
                   <span className="mt-1.5 block h-1.5 rounded-full bg-muted overflow-hidden"><span className="block h-full rounded-full bg-gradient-to-r from-blue-600 to-violet-600" style={{ width: `${Math.max(pct, drive.used_space > 0 ? 1.5 : 0)}%` }} /></span>
                   <span className="mt-1 block text-[11px] font-medium text-muted-foreground">{formatSize(drive.used_space)} of {formatSize(drive.total_space)} · <span className="text-emerald-600 font-bold">{formatSize(Math.max(0, drive.total_space - drive.used_space))} free</span></span>
                 </span>
-                <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+                <ChevronRight className="w-3.5 h-4 text-muted-foreground shrink-0 hidden min-[400px]:block" />
               </button>
             );
           })}

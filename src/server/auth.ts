@@ -134,7 +134,7 @@ router.post('/login', async (req, res) => {
     });
 
     res.json({
-      user: { id: user.id, name: user.name, email: user.email }
+      user: { id: user.id, name: user.name, email: user.email, avatar: user.avatar || null, username: user.username || null, timezone: user.timezone || 'Asia/Kolkata', language: user.language || 'English (India)', preferences: user.preferences || null }
     });
   } catch (error) {
     console.error('Login error:', error);
@@ -155,7 +155,7 @@ router.get('/me', async (req, res) => {
     const user = userDoc.data()!;
 
     res.json({
-      user: { id: user.id, name: user.name, email: user.email }
+      user: { id: user.id, name: user.name, email: user.email, avatar: user.avatar || null, username: user.username || null, timezone: user.timezone || 'Asia/Kolkata', language: user.language || 'English (India)', preferences: user.preferences || null }
     });
   } catch (err) {
     res.status(401).json({ error: 'Unauthorized' });
@@ -231,25 +231,51 @@ router.post('/reset-password', async (req, res) => {
   }
 });
 
-// Profile Update
+// Profile Update (partial — only provided fields)
 router.patch('/profile', async (req, res) => {
   const token = req.cookies.auth_token;
   if (!token) return res.status(401).json({ error: 'Unauthorized' });
-
   try {
     const decoded = jwt.verify(token, JWT_SECRET) as any;
-    const { name, timezone, language, username } = req.body;
-
-    await db.collection('users').doc(decoded.userId).update({
-      name,
-      timezone,
-      language,
-      username
-    });
-
+    const { name, timezone, language, username, avatar, preferences } = req.body || {};
+    const update: any = {};
+    if (typeof name === 'string' && name.trim().length >= 2) update.name = name.trim();
+    if (typeof timezone === 'string') update.timezone = timezone;
+    if (typeof language === 'string') update.language = language;
+    if (typeof username === 'string') update.username = username;
+    if (typeof avatar === 'string') {
+      if (avatar.length > 400000) return res.status(400).json({ error: 'Avatar image too large' });
+      update.avatar = avatar;
+    }
+    if (preferences && typeof preferences === 'object') update.preferences = preferences;
+    if (Object.keys(update).length) await db.collection('users').doc(decoded.userId).update(update);
     res.json({ success: true });
   } catch (err) {
     console.error('Profile update error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Change Password (verifies current password)
+router.post('/change-password', async (req, res) => {
+  const token = req.cookies.auth_token;
+  if (!token) return res.status(401).json({ error: 'Unauthorized' });
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET) as any;
+    const { currentPassword, newPassword } = req.body || {};
+    if (!currentPassword || !newPassword || String(newPassword).length < 8) {
+      return res.status(400).json({ error: 'New password must be at least 8 characters' });
+    }
+    const userDoc = await db.collection('users').doc(decoded.userId).get();
+    if (!userDoc.exists) return res.status(401).json({ error: 'Unauthorized' });
+    const user = userDoc.data()!;
+    const valid = await bcrypt.compare(currentPassword, user.password_hash);
+    if (!valid) return res.status(400).json({ error: 'Current password is incorrect' });
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    await db.collection('users').doc(decoded.userId).update({ password_hash: hashedPassword });
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Change password error:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });

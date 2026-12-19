@@ -369,7 +369,7 @@ router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
         const response = await drive.files.list({
           q,
           orderBy,
-          fields: 'files(id, name, mimeType, size, modifiedTime, thumbnailLink, webViewLink, owners)',
+          fields: 'files(id, name, mimeType, size, modifiedTime, trashedTime, thumbnailLink, webViewLink, owners)',
           pageSize: 20
         });
 
@@ -480,6 +480,23 @@ router.delete('/:id/files/:fileId', requireAuth, async (req: AuthRequest, res) =
     res.json({ success: true });
   } catch (error: any) {
     await sendDriveError(res, error, driveDoc, 'Failed to delete file');
+  }
+});
+
+// Permanent delete (used by trash auto-delete)
+router.delete('/:id/files/:fileId/permanent', requireAuth, async (req: AuthRequest, res) => {
+  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
+  const driveRecord = driveDoc.data()!;
+  if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
+  if (req.user!.id === 'demo-user-id') return res.json({ success: true });
+  try {
+    const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
+    const drive = google.drive({ version: 'v3', auth: oauth2Client });
+    await drive.files.delete({ fileId: req.params.fileId });
+    res.json({ success: true });
+  } catch (error: any) {
+    await sendDriveError(res, error, driveDoc, 'Failed to permanently delete file');
   }
 });
 

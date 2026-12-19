@@ -1,10 +1,15 @@
 import { create } from 'zustand';
+import { usePrefsStore } from './prefsStore';
 
 export interface User {
   id: string;
   name: string;
   email: string;
   avatar?: string;
+  username?: string;
+  timezone?: string;
+  language?: string;
+  preferences?: any;
 }
 
 interface AuthState {
@@ -37,6 +42,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       if (res.ok) {
         const data = await res.json();
         set({ user: data.user, isAuthenticated: true });
+        if (data.user?.preferences) usePrefsStore.setState(data.user.preferences);
       } else {
         set({ user: null, isAuthenticated: false });
       }

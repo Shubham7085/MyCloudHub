@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { usePrefsStore } from '../store/prefsStore';
 import { useParams, useLocation, Link, useNavigate } from 'react-router-dom';
 import { BackButton } from '../components/ui/BackButton';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -74,7 +75,7 @@ export function DriveExplorer() {
   const [nextPageToken, setNextPageToken] = useState<string | null>(null);
   const [isFetchingNextPage, setIsFetchingNextPage] = useState(false);
   
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => usePrefsStore.getState().viewMode);
   const [sortBy, setSortBy] = useState<'name' | 'date' | 'size' | 'type'>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [filter, setFilter] = useState<'all' | 'images' | 'videos' | 'documents' | 'audio' | 'archives' | 'other'>(
@@ -370,7 +371,7 @@ export function DriveExplorer() {
               <Button 
                 variant="ghost" 
                 size="sm" 
-                onClick={() => setViewMode('grid')} 
+                onClick={() => { setViewMode('grid'); usePrefsStore.getState().setPrefs({ viewMode: 'grid' }); }} 
                 className={`h-8 w-8 p-0 ${viewMode === 'grid' ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 <LayoutGrid className="w-4 h-4" />
@@ -378,7 +379,7 @@ export function DriveExplorer() {
               <Button 
                 variant="ghost" 
                 size="sm" 
-                onClick={() => setViewMode('list')}
+                onClick={() => { setViewMode('list'); usePrefsStore.getState().setPrefs({ viewMode: 'list' }); }}
                 className={`h-8 w-8 p-0 ${viewMode === 'list' ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 <ListIcon className="w-4 h-4" />

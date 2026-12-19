@@ -7,6 +7,7 @@ import { Plus, Home, Folder, BarChart3, User, CloudUpload } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { useDriveStore } from '../../store/driveStore';
 import { useUploadStore } from '../../store/uploadStore';
+import { usePrefsStore } from '../../store/prefsStore';
 
 export function MainLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -19,6 +20,29 @@ export function MainLayout() {
     fetchDrives();
   }, [fetchDrives]);
 
+  // Trash auto-delete: once a day, permanently delete trashed files older than the chosen days
+  useEffect(() => {
+    const days = usePrefsStore.getState().trashAutoDeleteDays;
+    if (!days) return;
+    const last = Number(localStorage.getItem('mch-trash-check') || 0);
+    if (Date.now() - last < 24 * 3600 * 1000) return;
+    localStorage.setItem('mch-trash-check', String(Date.now()));
+    (async () => {
+      try {
+        const res = await fetch('/api/drives/all/trash', { credentials: 'include' });
+        if (!res.ok) return;
+        const { files } = await res.json();
+        const cutoff = Date.now() - days * 24 * 3600 * 1000;
+        for (const f of files || []) {
+          const t = new Date(f.trashedTime || f.modifiedTime || 0).getTime();
+          if (f.driveId && t && t < cutoff) {
+            await fetch(`/api/drives/${f.driveId}/files/${f.id}/permanent`, { method: 'DELETE', credentials: 'include' }).catch(() => {});
+          }
+        }
+      } catch {}
+    })();
+  }, []);
+
   const handleFabClick = () => {
     if (drives.length === 0) {
       navigate('/drives');
@@ -28,7 +52,9 @@ export function MainLayout() {
   };
 
   const handleFabFilesSelected = (e: import('react').ChangeEvent<HTMLInputElement>) => {
-    const driveId = [...drives].sort((a,b)=>((b.total_space||0)-(b.used_space||0))-((a.total_space||0)-(a.used_space||0)))[0]?.id;
+    const prefId = usePrefsStore.getState().defaultDriveId;
+    const driveId = (prefId && drives.some(d => d.id === prefId)) ? prefId
+      : [...drives].sort((a,b)=>((b.total_space||0)-(b.used_space||0))-((a.total_space||0)-(a.used_space||0)))[0]?.id;
     if (!driveId) return;
     const files = Array.from(e.target.files || []) as File[];
     files.forEach(file => {

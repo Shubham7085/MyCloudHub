@@ -11,8 +11,8 @@ export function Logo({ size = 'md', tagline = false, className }: {
   tagline?: boolean;
   className?: string;
 }) {
-  const iconH = size === 'lg' ? 'h-16' : size === 'sm' ? 'h-8' : 'h-10';
-  const text = size === 'lg' ? 'text-4xl' : size === 'sm' ? 'text-lg' : 'text-xl';
+  const iconH = size === 'lg' ? 'h-16' : size === 'sm' ? 'h-7' : 'h-10';
+  const text = size === 'lg' ? 'text-4xl' : size === 'sm' ? 'text-base' : 'text-xl';
   return (
     <span className={cn('inline-flex flex-col', tagline ? 'items-center' : 'items-start', className)}>
       <span className="inline-flex items-center gap-2">

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { usePrefsStore } from '../store/prefsStore';
 import { useNavigate } from 'react-router-dom';
 import { useDriveStore } from '../store/driveStore';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -27,7 +28,7 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
   const [selectedActionFile, setSelectedActionFile] = useState<any | null>(null);
   const [previewFile, setPreviewFile] = useState<PreviewableFile | null>(null);
   const parentRef = useRef<HTMLDivElement>(null);
-  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>(() => usePrefsStore.getState().viewMode);
   const [sortBy, setSortBy] = useState<'name' | 'date' | 'size'>('date');
   const sortedFiles = useMemo(() => [...files].sort((a, b) =>
     sortBy === 'name' ? String(a.name).localeCompare(String(b.name))
@@ -103,8 +104,8 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
         ))}
         <span className="text-[11px] text-muted-foreground font-medium">{sortedFiles.length} items</span>
         <div className="ml-auto flex glass rounded-full p-1">
-          <button aria-label="List view" onClick={() => setViewMode('list')} className={`w-8 h-8 rounded-full flex items-center justify-center ${viewMode === 'list' ? 'bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow' : 'text-muted-foreground'}`}><ListIcon className="w-4 h-4" /></button>
-          <button aria-label="Grid view" onClick={() => setViewMode('grid')} className={`w-8 h-8 rounded-full flex items-center justify-center ${viewMode === 'grid' ? 'bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow' : 'text-muted-foreground'}`}><LayoutGrid className="w-4 h-4" /></button>
+          <button aria-label="List view" onClick={() => { setViewMode('list'); usePrefsStore.getState().setPrefs({ viewMode: 'list' }); }} className={`w-8 h-8 rounded-full flex items-center justify-center ${viewMode === 'list' ? 'bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow' : 'text-muted-foreground'}`}><ListIcon className="w-4 h-4" /></button>
+          <button aria-label="Grid view" onClick={() => { setViewMode('grid'); usePrefsStore.getState().setPrefs({ viewMode: 'grid' }); }} className={`w-8 h-8 rounded-full flex items-center justify-center ${viewMode === 'grid' ? 'bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow' : 'text-muted-foreground'}`}><LayoutGrid className="w-4 h-4" /></button>
         </div>
       </div>
       <div ref={parentRef} className="flex-1 overflow-auto overflow-x-hidden flex flex-col">

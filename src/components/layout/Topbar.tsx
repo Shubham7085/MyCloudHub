@@ -31,8 +31,8 @@ export function Topbar({ setSidebarOpen }: TopbarProps) {
 
   return (
     <>
-      <header className="h-16 glass-strong !border-x-0 !border-t-0 flex items-center justify-between px-4 lg:px-8 z-10 sticky top-0">
-        <div className="flex items-center gap-4 flex-1">
+      <header className="h-16 glass-strong !border-x-0 !border-t-0 flex items-center justify-between px-3 lg:px-8 gap-1 z-10 sticky top-0">
+        <div className="flex items-center gap-2 flex-1 min-w-0">
           <Button
             variant="ghost"
             size="icon"
@@ -57,7 +57,7 @@ export function Topbar({ setSidebarOpen }: TopbarProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-0.5 shrink-0">
           <Button
             variant="ghost"
             size="icon"
