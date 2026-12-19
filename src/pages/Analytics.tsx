@@ -11,7 +11,9 @@ import { DuplicateGroups } from '../components/dashboard/DuplicateGroups';
 import { formatSize } from '../lib/fileUtils';
 
 export function Analytics() {
-  const { drives } = useDriveStore();
+  const drives = useDriveStore(s => s.drives) || [];
+  const drivesLoading = useDriveStore(s => s.isLoading);
+  const [scanError, setScanError] = useState('');
   const [duplicates, setDuplicates] = useState<DuplicateGroup[]>([]);
   const [loading, setLoading] = useState(false);
   const [scanned, setScanned] = useState(false);
@@ -23,10 +25,12 @@ export function Analytics() {
   const scanForDuplicates = useCallback(async () => {
     setLoading(true);
     setScanned(true);
+    setScanError('');
     try {
       setDuplicates(findDuplicateGroups(await fetchAllDriveFiles()));
     } catch (err) {
       console.error('Failed to scan duplicates', err);
+      setScanError('Could not scan your drives. Please check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -51,6 +55,19 @@ export function Analytics() {
   const totalSpace = drives.reduce((acc, d) => acc + (d.total_space || 0), 0);
   const usedSpace = drives.reduce((acc, d) => acc + (d.used_space || 0), 0);
   const freeSpace = totalSpace - usedSpace;
+
+  if (drivesLoading && drives.length === 0) {
+    return (
+      <div className="max-w-7xl mx-auto p-4 md:p-8 space-y-6" aria-busy="true">
+        <div className="h-9 w-56 rounded-2xl bg-muted animate-pulse" />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {[0,1,2].map(i => <div key={i} className="h-32 rounded-[1.75rem] bg-muted/70 animate-pulse" />)}
+        </div>
+        <div className="h-48 rounded-[1.75rem] bg-muted/70 animate-pulse" />
+        <div className="h-64 rounded-[1.75rem] bg-muted/70 animate-pulse" />
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto p-4 md:p-8 space-y-6">
@@ -140,6 +157,12 @@ export function Analytics() {
               <ShieldAlert className="w-12 h-12 text-muted-foreground mb-4 opacity-50" />
               <h3 className="font-medium text-lg">Ready to scan</h3>
               <p className="text-muted-foreground text-sm mt-1 max-w-sm">Click "Scan Now" to search across all your connected drives for identical files taking up unnecessary space.</p>
+            </div>
+          ) : scanError ? (
+            <div className="py-12 flex flex-col items-center justify-center text-center gap-3">
+              <ShieldAlert className="w-10 h-10 text-destructive/70" />
+              <p className="text-muted-foreground font-medium max-w-sm">{scanError}</p>
+              <Button onClick={scanForDuplicates} className="gap-2"><Search className="w-4 h-4" /> Retry scan</Button>
             </div>
           ) : loading ? (
             <div className="py-12 flex flex-col items-center justify-center text-center">

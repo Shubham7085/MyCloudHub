@@ -8,26 +8,41 @@ import { MainLayout } from './components/layout/MainLayout';
 import { AuthLayout } from './components/layout/AuthLayout';
 import { ProtectedRoute } from './components/layout/ProtectedRoute';
 import { InstallPrompt } from './components/InstallPrompt';
-const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
-const Login = lazy(() => import('./pages/auth/Login').then(m => ({ default: m.Login })));
-const Register = lazy(() => import('./pages/auth/Register').then(m => ({ default: m.Register })));
-const ForgotPassword = lazy(() => import('./pages/auth/ForgotPassword').then(m => ({ default: m.ForgotPassword })));
-const ResetPassword = lazy(() => import('./pages/auth/ResetPassword').then(m => ({ default: m.ResetPassword })));
-const DriveExplorer = lazy(() => import('./pages/DriveExplorer').then(m => ({ default: m.DriveExplorer })));
-const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
-const Analytics = lazy(() => import('./pages/Analytics').then(m => ({ default: m.Analytics })));
-const CrossDriveView = lazy(() => import('./pages/CrossDriveView').then(m => ({ default: m.CrossDriveView })));
-const ConnectedDrives = lazy(() => import('./pages/ConnectedDrives').then(m => ({ default: m.ConnectedDrives })));
-const CategoryView = lazy(() => import('./pages/CategoryView').then(m => ({ default: m.CategoryView })));
-const PrivacyPage = lazy(() => import('./pages/Legal').then(m => ({ default: m.PrivacyPage })));
-const TermsPage = lazy(() => import('./pages/Legal').then(m => ({ default: m.TermsPage })));
-const AboutPage = lazy(() => import('./pages/Legal').then(m => ({ default: m.AboutPage })));
-const SharePage = lazy(() => import('./pages/SharePage').then(m => ({ default: m.SharePage })));
+// After a deploy, an old tab may request a chunk that no longer exists,
+// which used to blank the page. Reload once to fetch the new version.
+const lazyPage = <T,>(load: () => Promise<{ default: T }>) => lazy(async () => {
+  try { return await load(); }
+  catch (e) {
+    const KEY = 'mch-chunk-reload';
+    if (!sessionStorage.getItem(KEY)) {
+      sessionStorage.setItem(KEY, '1');
+      window.location.reload();
+      return new Promise<{ default: T }>(() => {});
+    }
+    throw e;
+  }
+});
+const Dashboard = lazyPage(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
+const Login = lazyPage(() => import('./pages/auth/Login').then(m => ({ default: m.Login })));
+const Register = lazyPage(() => import('./pages/auth/Register').then(m => ({ default: m.Register })));
+const ForgotPassword = lazyPage(() => import('./pages/auth/ForgotPassword').then(m => ({ default: m.ForgotPassword })));
+const ResetPassword = lazyPage(() => import('./pages/auth/ResetPassword').then(m => ({ default: m.ResetPassword })));
+const DriveExplorer = lazyPage(() => import('./pages/DriveExplorer').then(m => ({ default: m.DriveExplorer })));
+const Profile = lazyPage(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
+const Analytics = lazyPage(() => import('./pages/Analytics').then(m => ({ default: m.Analytics })));
+const CrossDriveView = lazyPage(() => import('./pages/CrossDriveView').then(m => ({ default: m.CrossDriveView })));
+const ConnectedDrives = lazyPage(() => import('./pages/ConnectedDrives').then(m => ({ default: m.ConnectedDrives })));
+const CategoryView = lazyPage(() => import('./pages/CategoryView').then(m => ({ default: m.CategoryView })));
+const PrivacyPage = lazyPage(() => import('./pages/Legal').then(m => ({ default: m.PrivacyPage })));
+const TermsPage = lazyPage(() => import('./pages/Legal').then(m => ({ default: m.TermsPage })));
+const AboutPage = lazyPage(() => import('./pages/Legal').then(m => ({ default: m.AboutPage })));
+const SharePage = lazyPage(() => import('./pages/SharePage').then(m => ({ default: m.SharePage })));
 import { ThemeProvider } from './components/ThemeProvider';
 import { UploadManager } from './components/dashboard/UploadManager';
 import { useEffect, lazy, Suspense } from 'react';
 import { useAuthStore } from './store/authStore';
 import { Cloud } from 'lucide-react';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 function AppContent() {
   const { checkAuth, isLoading } = useAuthStore();
@@ -48,7 +63,7 @@ function AppContent() {
 
   return (
     <BrowserRouter>
-      <Suspense fallback={<div className="h-screen flex items-center justify-center text-muted-foreground font-medium animate-pulse">Loading MyCloudHub…</div>}>
+      <ErrorBoundary><Suspense fallback={<div className="h-screen flex items-center justify-center text-muted-foreground font-medium animate-pulse">Loading MyCloudHub…</div>}>
       <Routes>
         {/* Auth Routes */}
         <Route element={<AuthLayout />}>
@@ -82,7 +97,7 @@ function AppContent() {
           </Route>
         </Route>
       </Routes>
-      </Suspense>
+      </Suspense></ErrorBoundary>
       <UploadManager />
     <InstallPrompt /></BrowserRouter>
   );
