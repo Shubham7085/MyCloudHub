@@ -1,6 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Search, File, Folder, X, ExternalLink } from 'lucide-react';
+import { Search, File, Folder, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { FilePreviewModal, PreviewableFile } from './FilePreviewModal';
+import { driveThumbUrl, isFolder } from '../../lib/fileUtils';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 
@@ -14,6 +17,8 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
+  const [previewFile, setPreviewFile] = useState<PreviewableFile | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -63,7 +68,7 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
     return () => clearTimeout(timer);
   }, [query]);
 
-  return (
+  return (<>
     <AnimatePresence>
       {isOpen && (
         <div className="fixed inset-0 z-[100] flex items-start justify-center pt-20 px-4 bg-background/80 backdrop-blur-sm">
@@ -102,17 +107,20 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                       key={i}
                       className="flex items-center gap-3 p-3 hover:bg-muted/50 rounded-lg cursor-pointer transition-colors"
                       onClick={() => {
-                        window.open(result.webViewLink, '_blank');
                         onClose();
+                        if (isFolder(result.mimeType)) navigate(`/drives/${result.driveId}`, { state: { initialFolder: { id: result.id, name: result.name } } });
+                        else setPreviewFile(result);
                       }}
                     >
-                      <div className="w-8 h-8 rounded bg-muted flex items-center justify-center shrink-0">
-                        {result.mimeType.includes('folder') ? (
-                          <Folder className="w-4 h-4 text-blue-500" />
-                        ) : (
-                          <File className="w-4 h-4 text-slate-500" />
-                        )}
-                      </div>
+                      {(result.mimeType?.includes('image') || result.mimeType?.includes('video')) && driveThumbUrl(result.driveId, result.id, 200) ? (
+                        <img src={driveThumbUrl(result.driveId, result.id, 200)} alt="" loading="lazy" referrerPolicy="no-referrer"
+                          onError={(e:any)=>{e.currentTarget.style.display='none';}}
+                          className="w-12 h-12 rounded-xl object-cover shrink-0" />
+                      ) : (
+                        <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center shrink-0">
+                          {isFolder(result.mimeType) ? <Folder className="w-5 h-5 text-blue-500" /> : <File className="w-5 h-5 text-slate-500" />}
+                        </div>
+                      )}
                       <div className="flex-1 overflow-hidden">
                         <h4 className="font-medium text-sm truncate text-foreground">{result.name}</h4>
                         <p className="text-xs text-muted-foreground truncate flex items-center gap-1">
@@ -121,7 +129,6 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                         {result.aiCaption && <p className="text-[11px] text-violet-600 dark:text-violet-300 truncate">✨ {result.aiCaption}</p>}
                         {result.aiTags?.length > 0 && <p className="flex flex-wrap gap-1 mt-1">{result.aiTags.slice(0,5).map((t:string)=>(<span key={t} className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-300">{t}</span>))}</p>}
                       </div>
-                      <ExternalLink className="w-4 h-4 text-muted-foreground opacity-50" />
                     </div>
                   ))}
                 </div>
@@ -139,5 +146,6 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
         </div>
       )}
     </AnimatePresence>
-  );
+    <FilePreviewModal file={previewFile} files={results.filter((r:any)=>!isFolder(r.mimeType))} onClose={() => setPreviewFile(null)} />
+  </>);
 }

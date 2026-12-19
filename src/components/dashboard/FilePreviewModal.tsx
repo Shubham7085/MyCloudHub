@@ -73,6 +73,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   const current = list[Math.min(index, list.length - 1)] || file;
   const isImage = current.mimeType?.includes('image');
   const isVideo = current.mimeType?.includes('video');
+  const isDoc = /pdf|text\/|application\/json/.test(current.mimeType || '');
   const handleClose = () => {
     if (pushedRef.current && (window.history.state as any)?.mchPreview) window.history.back();
     else onClose();
@@ -141,6 +142,8 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
           ) : isVideo && streamUrlOf(current) ? (
             <video key={current.id} src={streamUrlOf(current)} poster={driveThumbUrl(current.driveId, current.id, 800)}
               controls autoPlay playsInline className="max-w-full max-h-[86vh] shadow-2xl" />
+          ) : isDoc && streamUrlOf(current) ? (
+            <iframe key={current.id} src={streamUrlOf(current)} title={current.name} className="w-[94vw] h-[82vh] rounded-2xl bg-white shadow-2xl" />
           ) : (
             <div className="flex flex-col items-center gap-4 text-white/80 px-6 text-center">
               <FileIcon className="w-16 h-16" /><p>Preview isn't available for this file type.</p>
