@@ -6,6 +6,7 @@ import { FileFilterBar } from '../components/dashboard/FileFilterBar';
 import { applyFileFilters, defaultFilters, FileFilterState } from '../lib/fileFilters';
 import { analyzeImageFile } from '../lib/aiClient';
 import { BulkAiAnalyze } from '../components/dashboard/BulkAiAnalyze';
+import { DuplicateGroups } from '../components/dashboard/DuplicateGroups';
 import { usePrefsStore } from '../store/prefsStore';
 import { BackButton } from '../components/ui/BackButton';
 import { Button } from '../components/ui/Button';
@@ -182,22 +183,7 @@ export function CategoryView() {
           <p className="text-sm text-muted-foreground">Nothing found here in your recent files.</p>
         </div>
       ) : category === 'duplicates' ? (
-        <div className="space-y-4">
-          {dupGroups.map(group => (
-            <section key={group.key} className="glass rounded-[1.75rem] overflow-hidden shadow-sm">
-              <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border/50">
-                <p className="font-bold text-sm text-foreground truncate">{group.name}</p>
-                <span className="text-xs font-bold bg-destructive/10 text-destructive px-2.5 py-1 rounded-full shrink-0">
-                  {group.files.length} copies • {formatSize(group.wasted)} extra
-                </span>
-              </div>
-              <div className="divide-y divide-border/50">
-                {group.files.map(f => renderRow(f, true))}
-              </div>
-            </section>
-          ))}
-          <p className="text-[11px] text-muted-foreground">Duplicate means the same name and size. Deleting moves the file to Drive trash, where it can be restored.</p>
-        </div>
+        <DuplicateGroups groups={dupGroups} onDeleted={(keys) => setAllFiles(prev => prev.filter(f => !keys.has(`${f.driveId}-${f.id}`)))} />
       ) : (
         <>
         {similar.length > 0 && <div className="space-y-3 mb-4"><p className="font-bold text-sm">✨ Similar photos (by AI tags)</p>

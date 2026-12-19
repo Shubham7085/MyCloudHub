@@ -6,6 +6,7 @@ import { useDriveStore } from '../store/driveStore';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/Card';
 import { File, Search, Trash2, ArrowRight, ShieldAlert } from 'lucide-react';
 import { Button } from '../components/ui/Button';
+import { DuplicateGroups } from '../components/dashboard/DuplicateGroups';
 
 import { formatSize } from '../lib/fileUtils';
 
@@ -146,33 +147,10 @@ export function Analytics() {
               <p className="text-muted-foreground font-medium">Analyzing drive contents...</p>
             </div>
           ) : duplicates.length > 0 ? (
-            <div className="space-y-4">
-              {duplicates.map((group, idx) => (
-                <div key={idx} className="p-4 border border-border/50 bg-muted/10 rounded-lg">
-                  <div className="flex items-center justify-between mb-3 border-b border-border/50 pb-2">
-                    <div className="font-medium">{group.name}</div>
-                    <div className="text-xs font-semibold bg-destructive/10 text-destructive px-2 py-1 rounded">
-                      {formatSize(group.wasted)} extra
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    {group.files.map((file: any) => (
-                      <div key={file.id} className="flex items-center justify-between text-sm bg-background p-2 rounded border border-border/50">
-                        <div className="flex items-center gap-2 overflow-hidden">
-                          <File className="w-4 h-4 text-muted-foreground shrink-0" />
-                          <span className="truncate flex-1" title={file.driveName}>{file.name} • {file.driveName || 'Google Drive'} • {formatSize(file.size)}</span>
-                        </div>
-                        <Button variant="ghost" size="sm" className="text-destructive h-8 px-2 shrink-0"
-                          disabled={deletingId === `${file.driveId}-${file.id}`}
-                          onClick={() => handleDelete(file)}>
-                          <Trash2 className="w-3 h-3 mr-1" /> {deletingId === `${file.driveId}-${file.id}` ? '...' : 'Delete'}
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
+            <DuplicateGroups groups={duplicates} onDeleted={(keys) => setDuplicates(prev => prev
+              .map(g => ({ ...g, files: g.files.filter(f => !keys.has(`${f.driveId}-${f.id}`)) }))
+              .filter(g => g.files.length > 1)
+              .map(g => ({ ...g, wasted: g.size * (g.files.length - 1) })))} />
           ) : (
             <div className="py-12 text-center text-green-500 font-medium">
               Great news! No duplicate files were found across your drives.

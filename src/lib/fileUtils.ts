@@ -17,11 +17,11 @@ export const formatSize = (bytesStr?: string | number) => {
 
 export const formatDate = (dateStr: string) => {
   if (!dateStr) return '';
-  return new Date(dateStr).toLocaleDateString('en-IN', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return '';
+  // e.g. "19 Dec 2026, 5:21 pm"
+  return d.toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' })
+    + ', ' + d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toLowerCase();
 };
 
 export const getFileIcon = (mimeType: string) => {

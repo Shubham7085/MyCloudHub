@@ -1,5 +1,5 @@
 import { File, FileText, Image as ImageIcon, Video, Folder, MoreVertical, CloudCheck, Star } from 'lucide-react';
-import { formatSize } from '../../lib/fileUtils';
+import { formatSize, formatDate } from '../../lib/fileUtils';
 
 interface RecentFileProps {
   key?: string | number;
@@ -19,7 +19,7 @@ export function RecentFileItem({ name, size, modifiedAt, type, thumbnailUrl, isS
       default: return <File className="w-6 h-6 text-slate-500" />;
     }
   };
-  const when = modifiedAt.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' });
+  const when = formatDate(modifiedAt.toISOString());
   return (
     <div onClick={onClick} className="group cursor-pointer hover:bg-muted/40 transition-colors px-4 py-3 flex items-center gap-3.5">
       {thumbnailUrl ? (
