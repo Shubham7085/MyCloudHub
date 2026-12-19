@@ -87,7 +87,7 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
                         <span className="truncate">{f.name}</span>
                         {i === 0 && <span className="shrink-0 text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-full">KEEP</span>}
                       </p>
-                      <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1 truncate">
+                      <p className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-1">
                         <HardDrive className="w-3 h-3 shrink-0" />
                         <span className="truncate">{f.driveName || 'Google Drive'}</span>
                         <span className="shrink-0">• {formatDate(f.modifiedTime)}</span>

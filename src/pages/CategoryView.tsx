@@ -117,7 +117,7 @@ export function CategoryView() {
       <div className="flex-1 min-w-0">
         <p className="font-semibold text-sm text-foreground truncate">{file.name}</p>
         {aiInfo[file.id] && <p className="text-[11px] text-violet-600 dark:text-violet-300 mt-0.5 truncate">✨ {aiInfo[file.id]}</p>}
-        <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1 truncate">
+        <p className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-1">
           <HardDrive className="w-3 h-3 shrink-0" />
           <span className="truncate">{file.driveName || 'Google Drive'}</span>
           <span className="shrink-0">• {formatDate(file.modifiedTime)}</span>
