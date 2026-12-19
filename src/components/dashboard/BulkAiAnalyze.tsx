@@ -7,7 +7,7 @@ import { toast } from '../../store/toastStore';
 
 type Phase = 'idle' | 'running' | 'paused' | 'stopped' | 'done';
 
-// "Sab photo par AI lagao" — bulk analyze every untagged photo.
+// "Add AI tags to all photos" — bulk analyze every untagged photo.
 // 2 parallel workers, already-tagged skipped, Stop anytime, and on
 // Gemini free-quota / rate-limit errors it pauses with Resume instead
 // of failing the whole batch. Resume re-checks the index, so photos
@@ -49,7 +49,7 @@ export function BulkAiAnalyze({ onTagged }: { onTagged?: (file: SmartFile, capti
             quotaHit = true;
             // put current file back at the front for resume
             remainingRef.current = [file, ...queue.slice(idx)];
-            setMessage(e?.message || 'Gemini free limit khatm ho gayi hai — kuch der baad Resume dabao.');
+            setMessage(e?.message || 'Gemini free limit reached — tap Resume after some time.');
           } else {
             setFailed(f => f + 1);
             setDone(d => d + 1);
@@ -61,11 +61,11 @@ export function BulkAiAnalyze({ onTagged }: { onTagged?: (file: SmartFile, capti
     if (quotaHit) { setPhase('paused'); }
     else if (stopRef.current) {
       remainingRef.current = queue.slice(idx);
-      setPhase('stopped'); setMessage('Rok diya. Resume dabane par bachi hui photos se aage badhega.');
+      setPhase('stopped'); setMessage('Stopped. Resume will continue with the remaining photos.');
     } else {
       remainingRef.current = [];
-      setPhase('done'); setMessage('Sab photo par AI tags lag gaye. Ab search me milengi.');
-      toast('Sab photo par AI tags lag gaye.', 'success');
+      setPhase('done'); setMessage('AI tags added to all photos. They will now appear in search.');
+      toast('AI tags added to all photos.', 'success');
     }
     refreshCount();
   };
@@ -85,10 +85,10 @@ export function BulkAiAnalyze({ onTagged }: { onTagged?: (file: SmartFile, capti
         setDone(0); setFailed(0);
       }
       setTotal(queue.length);
-      if (!queue.length) { setPhase('done'); setMessage('Sab photo par pehle se AI tags lage hain.'); return; }
+      if (!queue.length) { setPhase('done'); setMessage('All photos already have AI tags.'); return; }
       await runQueue(queue);
     } catch (e: any) {
-      toast(e?.message || 'Photos load nahi ho payi', 'error');
+      toast(e?.message || 'Could not load photos', 'error');
     }
   };
 
@@ -97,12 +97,12 @@ export function BulkAiAnalyze({ onTagged }: { onTagged?: (file: SmartFile, capti
     <div className="glass rounded-[1.75rem] p-4 space-y-3">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="min-w-0">
-          <p className="font-bold text-sm text-foreground flex items-center gap-2"><Sparkles className="w-4 h-4 text-violet-500" /> Sab photo par AI lagao</p>
+          <p className="font-bold text-sm text-foreground flex items-center gap-2"><Sparkles className="w-4 h-4 text-violet-500" /> Add AI tags to all photos</p>
           <p className="text-xs text-muted-foreground mt-0.5">
-            {phase === 'running' ? `${done}/${total} photo ho gayi${skipped ? ` · ${skipped} pehle se tagged skip` : ''}${failed ? ` · ${failed} fail` : ''}`
-              : untagged === null ? 'Purani sab photo par ek saath tags lagenge, tagged wali skip hongi.'
-              : untagged === 0 ? 'Sab photo par pehle se AI tags lage hain.'
-              : `${untagged} photo par abhi AI tags nahi lage hain.`}
+            {phase === 'running' ? `${done}/${total} photos done${skipped ? ` · ${skipped} already tagged, skipped` : ''}${failed ? ` · ${failed} fail` : ''}`
+              : untagged === null ? 'Tag all older photos at once; already-tagged photos are skipped.'
+              : untagged === 0 ? 'All photos already have AI tags.'
+              : `${untagged} photos do not have AI tags yet.`}
           </p>
         </div>
         {phase === 'running' ? (

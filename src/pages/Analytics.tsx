@@ -34,7 +34,7 @@ export function Analytics() {
   useEffect(() => { scanForDuplicates(); }, [scanForDuplicates]);
 
   const handleDelete = async (file: SmartFile) => {
-    if (!(await confirmDialog(`"${file.name}" ko trash me bheju?`, 'Ye Drive ke trash se wapas la sakte ho.', 'Trash'))) return;
+    if (!(await confirmDialog(`"${file.name}" — move to trash?`, 'You can restore it from the Drive trash.', 'Trash'))) return;
     setDeletingId(`${file.driveId}-${file.id}`);
     try {
       if (await trashFile(file)) {
@@ -42,8 +42,8 @@ export function Analytics() {
           .map(g => ({ ...g, files: g.files.filter(f => !(f.id === file.id && f.driveId === file.driveId)) }))
           .filter(g => g.files.length > 1)
           .map(g => ({ ...g, wasted: g.size * (g.files.length - 1) })));
-      } else toast('Delete nahi ho paya, dobara try karo.', 'error');
-    } catch { toast('Delete nahi ho paya, dobara try karo.', 'error'); }
+      } else toast('Could not delete. Please try again.', 'error');
+    } catch { toast('Could not delete. Please try again.', 'error'); }
     finally { setDeletingId(null); }
   };
 

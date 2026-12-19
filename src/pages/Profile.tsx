@@ -113,7 +113,7 @@ export function Profile() {
   const changePassword = async () => {
     setPwMsg(null);
     if (pw.next.length < 8) { setPwMsg({ ok: false, text: 'New password kam se kam 8 characters ka ho.' }); return; }
-    if (pw.next !== pw.confirm) { setPwMsg({ ok: false, text: 'New password aur confirm match nahi ho raha.' }); return; }
+    if (pw.next !== pw.confirm) { setPwMsg({ ok: false, text: 'New password and confirmation do not match.' }); return; }
     setPwBusy(true);
     try {
       const res = await fetch('/api/auth/change-password', {
@@ -124,7 +124,7 @@ export function Profile() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Password change failed');
       setPw({ current: '', next: '', confirm: '' });
-      setPwMsg({ ok: true, text: 'Password change ho gaya.' });
+      setPwMsg({ ok: true, text: 'Password changed.' });
     } catch (err: any) {
       setPwMsg({ ok: false, text: err.message || 'Password change failed' });
     } finally { setPwBusy(false); }
@@ -255,7 +255,7 @@ export function Profile() {
             <div>
               <label className="block text-sm font-medium text-foreground mb-1.5">Default upload Drive</label>
               <select className={selectCls} value={prefs.defaultDriveId} onChange={e => prefs.setPrefs({ defaultDriveId: e.target.value })}>
-                <option value="">Auto — sabse zyada free space wali Drive</option>
+                <option value="">Auto — Drive with the most free space</option>
                 {drives.map(d => <option key={d.id} value={d.id}>{d.email} ({formatSize(Math.max(0, d.total_space - d.used_space))} free)</option>)}
               </select>
               <p className="text-xs text-muted-foreground mt-1.5">Upload button se file isi Drive me jayegi.</p>
@@ -272,24 +272,32 @@ export function Profile() {
             <div>
               <label className="block text-sm font-medium text-foreground mb-1.5"><Trash2 className="w-4 h-4 inline mr-1" />Trash auto-delete</label>
               <select className={selectCls} value={prefs.trashAutoDeleteDays} onChange={e => prefs.setPrefs({ trashAutoDeleteDays: Number(e.target.value) })}>
-                <option value={0}>Never — mai khud delete karunga</option>
-                <option value={7}>7 din purani trash file permanent delete</option>
-                <option value={30}>30 din purani trash file permanent delete</option>
-                <option value={60}>60 din purani trash file permanent delete</option>
+                <option value={0}>Never — I will delete it myself</option>
+                <option value={7}>Permanently delete trash after 7 days</option>
+                <option value={30}>Permanently delete trash after 30 days</option>
+                <option value={60}>Permanently delete trash after 60 days</option>
               </select>
-              <p className="text-xs text-muted-foreground mt-1.5">App khulne par din me ek baar check hota hai. Permanent delete wapas nahi aata.</p>
+              <p className="text-xs text-muted-foreground mt-1.5">Checked once a day when the app opens. Permanent deletion cannot be undone.</p>
             </div>
             <div className="flex items-start justify-between gap-3">
               <span className="text-sm font-medium text-foreground">
                 <span className="flex items-center gap-2"><Sparkles className="w-4 h-4 text-violet-500" /> AI photo search & tags</span>
-                <span className="block text-xs text-muted-foreground mt-1 font-normal">On karne par photo ka chhota thumbnail Google Gemini (free) ko jayega tags/caption ke liye, original photo nahi. Phir "beach wali photo" jaise search chalega. Band rakho to kuch nahi jayega.</span>
-                <span className="block text-xs mt-1 font-normal text-muted-foreground">{aiStatus ? (aiStatus.configured ? `AI ready hai · model ${aiStatus.model}` : 'AI key server par nahi mili — Vercel me GEMINI_API_KEY dal kar redeploy karo') : 'AI status check ho raha hai…'}</span>
+                <span className="block text-xs text-muted-foreground mt-1 font-normal">When on, a small photo thumbnail (never the original) goes to Google Gemini (free) for tags and captions, so searches like "beach photo" work. When off, nothing is sent.</span>
+                <span className="block text-xs mt-1 font-normal text-muted-foreground">{aiStatus ? (aiStatus.configured ? `AI is ready · model ${aiStatus.model}` : 'AI key not found on the server — add GEMINI_API_KEY in Vercel and redeploy') : 'Checking AI status…'}</span>
               </span>
               <button role="switch" aria-checked={prefs.aiEnabled} aria-label="AI photo search" onClick={() => prefs.setPrefs({ aiEnabled: !prefs.aiEnabled })}
                 className={`w-12 h-7 shrink-0 rounded-full p-1 transition-colors ${prefs.aiEnabled ? 'bg-gradient-to-r from-blue-600 to-violet-600' : 'bg-muted'}`}>
                 <span className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${prefs.aiEnabled ? 'translate-x-5' : ''}`} />
               </button>
             </div>
+            {aiStatus?.usage && (
+              <div className="rounded-2xl border border-border p-3.5">
+                <div className="flex justify-between text-sm font-semibold"><span>AI usage this hour</span><span>{aiStatus.usage.usedHour} / {aiStatus.usage.limitHour}</span></div>
+                <div className="mt-2 h-2 rounded-full bg-muted overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-violet-600" style={{ width: `${Math.min(100, aiStatus.usage.usedHour / aiStatus.usage.limitHour * 100)}%` }} /></div>
+                <p className="text-xs text-muted-foreground mt-2">{aiStatus.usage.remainingHour} remaining · resets {new Date(aiStatus.usage.resetAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} · {aiStatus.usage.usedToday} used today · {aiStatus.usage.totalTagged} photos tagged in total</p>
+                <p className="text-[11px] text-muted-foreground mt-1">This is the app limit of 60 photos per hour. Google does not expose the exact remaining Gemini free quota, so it cannot be shown here.</p>
+              </div>
+            )}
             {prefs.aiEnabled && <BulkAiAnalyze />}
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium text-foreground flex items-center gap-2"><Bell className="w-4 h-4 text-amber-500" /> Notifications</span>

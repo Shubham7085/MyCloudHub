@@ -27,27 +27,27 @@ export function Register() {
   const post = async (url: string, body: any) => {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify(body) });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error(data.error || 'Kuch galat ho gaya'), { retryAfter: data.retryAfter });
+    if (!r.ok) throw Object.assign(new Error(data.error || 'Something went wrong'), { retryAfter: data.retryAfter });
     return data;
   };
 
   const sendOtp = async () => {
     setError(null); setInfo(null);
-    if (name.trim().length < 2) return setError('Apna naam likho');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) return setError('Sahi email likho');
+    if (name.trim().length < 2) return setError('Enter your name');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) return setError('Enter a valid email');
     setBusy(true);
     try {
       const d = await post('/api/auth/register/send-otp', { name: name.trim(), email: email.trim() });
       setStep(2); setCooldown(60);
-      setInfo(d.message || 'OTP bhej diya hai. Inbox ke saath Spam folder bhi check karo.');
+      setInfo(d.message || 'OTP sent. Please check your inbox and Spam folder.');
     } catch (e: any) { setError(e.message); if (e.retryAfter) { setStep(2); setCooldown(e.retryAfter); } }
     finally { setBusy(false); }
   };
 
   const verify = async () => {
     setError(null);
-    if (!/^\d{6}$/.test(otp)) return setError('Email par aaya 6-digit OTP likho');
-    if (password.length < 8) return setError('Password kam se kam 8 character ka rakho');
+    if (!/^\d{6}$/.test(otp)) return setError('Enter the 6-digit OTP sent to your email');
+    if (password.length < 8) return setError('Password must be at least 8 characters');
     setBusy(true);
     try {
       const d = await post('/api/auth/register/verify', { name: name.trim(), email: email.trim(), otp, password });
@@ -61,7 +61,7 @@ export function Register() {
       <div className="mb-8">
         <h1 className="text-2xl font-bold tracking-tight text-foreground">Create your account</h1>
         <p className="text-sm text-muted-foreground mt-2">
-          {step === 1 ? 'Naam aur email likho, hum email par 6-digit OTP bhejenge.' : `${email} par OTP bheja hai. Code aur password likh kar account banao.`}
+          {step === 1 ? 'Enter your name and email; we will send a 6-digit OTP to your email.' : `${email} — OTP sent. Enter the code and a password to create your account.`}
         </p>
         <div className="flex gap-2 mt-4" aria-hidden>
           <span className="h-1.5 flex-1 rounded-full bg-gradient-to-r from-blue-600 to-violet-600" />
@@ -76,7 +76,7 @@ export function Register() {
         <div className="space-y-5">
           <div>
             <label className="block text-sm font-medium text-foreground mb-1.5">Full name</label>
-            <Input value={name} onChange={(e: any) => setName(e.target.value)} type="text" placeholder="Apna naam" autoComplete="name" icon={<User className="w-4 h-4" />} />
+            <Input value={name} onChange={(e: any) => setName(e.target.value)} type="text" placeholder="Your name" autoComplete="name" icon={<User className="w-4 h-4" />} />
           </div>
           <div>
             <label className="block text-sm font-medium text-foreground mb-1.5">Email address</label>
@@ -91,7 +91,7 @@ export function Register() {
             <Input value={otp} onChange={(e: any) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
               type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit code"
               icon={<ShieldCheck className="w-4 h-4" />} className="tracking-[0.35em] text-lg font-bold" />
-            <p className="mt-1.5 text-xs text-muted-foreground">Code 10 minute valid hai. Na mile to Spam folder check karo.</p>
+            <p className="mt-1.5 text-xs text-muted-foreground">The code is valid for 10 minutes. Check Spam if you do not see it.</p>
           </div>
           <div>
             <label className="block text-sm font-medium text-foreground mb-1.5">Password</label>

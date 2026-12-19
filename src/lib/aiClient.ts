@@ -22,9 +22,9 @@ export async function analyzeImageFile(file: { id: string; driveId: string; name
   if (localFile) blob = localFile;
   else {
     const url = driveThumbUrl(file.driveId, file.id, 512);
-    if (!url) throw new Error('Thumbnail nahi mila');
+    if (!url) throw new Error('Thumbnail not found');
     const res = await fetch(url, { credentials: 'include' });
-    if (!res.ok) throw new Error('Photo load nahi hui');
+    if (!res.ok) throw new Error('Could not load photo');
     blob = await res.blob();
   }
   const imageBase64 = await smallJpegBase64(blob);
@@ -33,7 +33,7 @@ export async function analyzeImageFile(file: { id: string; driveId: string; name
     body: JSON.stringify({ driveId: file.driveId, fileId: file.id, name: file.name, mimeType: file.mimeType, size: file.size || '', imageBase64 }),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const err: any = new Error(data.error || 'AI analyze nahi ho paya'); err.code = data.code || ''; err.status = res.status; throw err; }
+  if (!res.ok) { const err: any = new Error(data.error || 'AI analysis failed'); err.code = data.code || ''; err.status = res.status; throw err; }
   return data.ai as AiResult;
 }
 

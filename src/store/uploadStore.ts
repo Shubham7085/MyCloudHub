@@ -36,6 +36,12 @@ interface UploadState {
   setTaskStatus: (id: string, status: UploadTask['status'], error?: string) => void;
 }
 
+export interface SavedSession { name: string; size: number; type: string; driveId: string; folderId: string; uploadUrl: string; savedAt: number; }
+const LS_KEY = 'mch-upload-sessions';
+export const getSavedSessions = (): SavedSession[] => { try { return (JSON.parse(localStorage.getItem(LS_KEY) || '[]') as SavedSession[]).filter(x => Date.now() - x.savedAt < 7 * 86400000); } catch { return []; } };
+const saveSession = (x: SavedSession) => { try { localStorage.setItem(LS_KEY, JSON.stringify([...getSavedSessions().filter(y => !(y.name === x.name && y.size === x.size)), x].slice(-50))); } catch {} };
+const dropSession = (name: string, size: number) => { try { localStorage.setItem(LS_KEY, JSON.stringify(getSavedSessions().filter(y => !(y.name === name && y.size === size)))); } catch {} };
+
 export const useUploadStore = create<UploadState>((set, get) => ({
   tasks: [],
 
@@ -44,14 +50,17 @@ export const useUploadStore = create<UploadState>((set, get) => ({
   addTasks: (files, driveId, folderId) => {
     const accepted = files.slice(0, MAX_UPLOAD_FILES);
     const skipped = files.length - accepted.length;
-    if (skipped > 0) toast(`Ek baar me max ${MAX_UPLOAD_FILES} files upload hongi. ${skipped} file${skipped === 1 ? '' : 's'} chhod di gayi — baad me dobara select karein.`, 'error');
+    if (skipped > 0) toast(`A maximum of ${MAX_UPLOAD_FILES} files can be uploaded at once. ${skipped} file${skipped === 1 ? '' : 's'} were skipped — select them again later.`, 'error');
     if (!accepted.length) return { added: 0, skipped };
+    const saved = getSavedSessions();
     const newTasks: UploadTask[] = accepted.map(file => ({
       id: crypto.randomUUID(), file, driveId, folderId,
       progress: 0, status: 'pending', uploadedBytes: 0, totalBytes: file.size,
+      uploadUrl: saved.find(x => x.name === file.name && x.size === file.size)?.uploadUrl,
     }));
+    if (newTasks.some(t => t.uploadUrl)) toast('The earlier upload will resume from where it stopped.', 'info');
     set(state => ({ tasks: [...state.tasks, ...newTasks] }));
-    if (accepted.length > UPLOAD_CONCURRENCY) toast(`${accepted.length} files queue me lag gayi — ${UPLOAD_CONCURRENCY}-${UPLOAD_CONCURRENCY} karke upload hongi.`, 'info');
+    if (accepted.length > UPLOAD_CONCURRENCY) toast(`${accepted.length} files in queue lag gayi — ${UPLOAD_CONCURRENCY}-${UPLOAD_CONCURRENCY} will upload at a time.`, 'info');
     get().pumpQueue();
     return { added: accepted.length, skipped };
   },
@@ -119,6 +128,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
           set(state => ({
             tasks: state.tasks.map(t => t.id === id ? { ...t, uploadUrl } : t)
           }));
+          saveSession({ name: task.file.name, size: task.file.size, type: task.file.type, driveId: task.driveId, folderId: task.folderId, uploadUrl, savedAt: Date.now() });
         } catch (err: any) {
           get().setTaskStatus(id, 'error', err?.message || 'Session error');
           return;
@@ -146,12 +156,23 @@ export const useUploadStore = create<UploadState>((set, get) => ({
       // For simplicity, if we are starting fresh or resuming from 0, we PUT the whole file.
       // If we want true resume, we'd do a PUT with Content-Range to check status first.
       
+      // True resume: ask Google how many bytes it already has.
+      let offset = 0;
+      if (task.uploadedBytes > 0 || getSavedSessions().some(x => x.uploadUrl === uploadUrl)) {
+        try {
+          const q = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Range': `bytes */${task.file.size}` } });
+          const range = q.headers.get('Range');
+          if (q.status === 308 && range) offset = parseInt(range.split('-')[1], 10) + 1;
+          else if (q.status >= 200 && q.status < 300) { get().setTaskStatus(id, 'completed'); dropSession(task.file.name, task.file.size); return; }
+        } catch {}
+      }
       xhr.open('PUT', uploadUrl, true);
+      if (offset > 0) xhr.setRequestHeader('Content-Range', `bytes ${offset}-${task.file.size - 1}/${task.file.size}`);
       // Note: We don't need credentials for the upload URL as it has a token embedded
       
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable) {
-          get().updateTaskProgress(id, event.loaded);
+          get().updateTaskProgress(id, offset + event.loaded);
         }
       };
 
@@ -168,7 +189,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         get().setTaskStatus(id, 'error', 'Network error');
       };
 
-      xhr.send(task.file);
+      xhr.send(offset > 0 ? task.file.slice(offset) : task.file);
     }
   },
 
@@ -212,6 +233,8 @@ export const useUploadStore = create<UploadState>((set, get) => ({
   },
 
   setTaskStatus: (id, status, error) => {
+    const t0 = get().tasks.find(t => t.id === id);
+    if (t0 && (status === 'completed' || status === 'canceled')) dropSession(t0.file.name, t0.file.size);
     set(state => ({
       tasks: state.tasks.map(t => t.id === id ? { ...t, status, error } : t)
     }));

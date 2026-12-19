@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Trash2, Edit2, Download, Link as LinkIcon, Check } from 'lucide-react';
+import { X, Trash2, Edit2, Download, Link as LinkIcon, Check, Share2, Archive } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 
@@ -18,6 +18,18 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
   const [newName, setNewName] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [shareUrl, setShareUrl] = useState('');
+  const [shareDays, setShareDays] = useState(7);
+  const [sharePw, setSharePw] = useState('');
+  const [sharing, setSharing] = useState(false);
+  const makeShare = async () => {
+    setSharing(true);
+    try {
+      const r = await fetch(`/api/drives/${driveId}/files/${file.id}/share`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ days: shareDays, password: sharePw, name: file.name }) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { setShareUrl(d.url); navigator.clipboard.writeText(d.url).catch(() => {}); }
+    } finally { setSharing(false); }
+  };
 
   if (!isOpen || !file) return null;
 
@@ -76,6 +88,23 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                   {copied ? <Check className="w-4 h-4 mr-2 text-green-500" /> : <LinkIcon className="w-4 h-4 mr-2" />}
                   {copied ? 'Link Copied!' : 'Copy Link'}
                 </Button>
+                {file.mimeType?.includes('folder') ? (
+                  <Button variant="outline" className="justify-start w-full" onClick={() => window.open(`/api/drives/${driveId}/folders/${file.id}/zip`, '_blank')}>
+                    <Archive className="w-4 h-4 mr-2" /> Folder ZIP download
+                  </Button>
+                ) : (
+                  <div className="rounded-xl border border-border p-3 space-y-2">
+                    <p className="text-sm font-semibold flex items-center gap-2"><Share2 className="w-4 h-4" /> Share link (expiry and password)</p>
+                    <div className="flex gap-2">
+                      <select value={shareDays} onChange={e => setShareDays(Number(e.target.value))} className="rounded-lg border border-border bg-background px-2 text-sm">
+                        <option value={1}>1 day</option><option value={7}>7 days</option><option value={30}>30 days</option>
+                      </select>
+                      <Input value={sharePw} onChange={e => setSharePw(e.target.value)} placeholder="Password (optional)" className="flex-1" />
+                    </div>
+                    <Button variant="outline" className="w-full" disabled={sharing} onClick={makeShare}>{sharing ? 'Creating…' : 'Create share link and copy'}</Button>
+                    {shareUrl && <p className="text-xs break-all text-primary">{shareUrl}</p>}
+                  </div>
+                )}
                 <Button 
                   variant="outline" 
                   className="justify-start w-full"

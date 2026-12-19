@@ -19,6 +19,9 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const [previewFile, setPreviewFile] = useState<PreviewableFile | null>(null);
+  const [limit, setLimit] = useState(25);
+  const [total, setTotal] = useState(0);
+  const [recent, setRecent] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('mch-recent-searches') || '[]'); } catch { return []; } });
 
   useEffect(() => {
     if (isOpen) {
@@ -53,10 +56,10 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
-        const res = await fetch(`/api/drives/search/all?q=${encodeURIComponent(query)}`, { credentials: 'include' });
+        const res = await fetch(`/api/drives/search/all?q=${encodeURIComponent(query)}&limit=${limit}`, { credentials: 'include' });
         if (res.ok) {
           const data = await res.json();
-          setResults(data.results || []);
+          setResults(data.results || []); setTotal(data.total ?? (data.results || []).length);
         }
       } catch (err) {
         console.error('Search failed', err);
@@ -66,7 +69,7 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
     }, 400);
 
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, limit]);
 
   return (<>
     <AnimatePresence>
@@ -85,9 +88,9 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
               <input
                 ref={inputRef}
                 className="flex-1 bg-transparent border-none outline-none text-lg text-foreground placeholder:text-muted-foreground"
-                placeholder="Search — naam, ya AI: beach wali photo, shaadi, bill..."
+                placeholder="Search by name, or AI: beach photo, wedding, bill..."
                 value={query}
-                onChange={e => setQuery(e.target.value)}
+                onChange={e => { setQuery(e.target.value); setLimit(25); }} onKeyDown={e => { if (e.key === 'Enter' && query.trim()) { const r = [query.trim(), ...recent.filter(x => x !== query.trim())].slice(0, 8); setRecent(r); localStorage.setItem('mch-recent-searches', JSON.stringify(r)); } }}
               />
               <Button variant="ghost" size="icon" onClick={onClose} className="shrink-0 h-8 w-8 ml-2">
                 <X className="w-4 h-4" />
@@ -102,6 +105,7 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                 </div>
               ) : results.length > 0 ? (
                 <div className="flex flex-col gap-1">
+                  <p className="px-3 pt-2 pb-1 text-xs font-bold text-muted-foreground">{total} file{total === 1 ? '' : 's'} found{results.length < total ? ` · showing ${results.length}` : ''}</p>
                   {results.map((result, i) => (
                     <div 
                       key={i}
@@ -131,6 +135,7 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                       </div>
                     </div>
                   ))}
+                  {results.length < total && results.length >= limit && <button className="w-full py-3 text-sm font-semibold text-primary" onClick={() => setLimit(l => Math.min(50, l + 25))}>Show more results</button>}
                 </div>
               ) : query.trim() ? (
                 <div className="p-8 text-center text-muted-foreground">
@@ -138,7 +143,8 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                 </div>
               ) : (
                 <div className="p-8 text-center text-muted-foreground">
-                  Naam se search karo, ya AI tags se — jaise beach, shaadi, bill (AI on + photo analyzed honi chahiye)
+                  <p>Search by name or AI tags — for example beach, wedding, bill (AI must be on and the photo analysed)</p>
+                  {recent.length > 0 && <div className="flex flex-wrap gap-2 justify-center mt-4">{recent.map(r => <button key={r} onClick={() => setQuery(r)} className="px-3 py-1.5 rounded-full bg-muted text-xs font-semibold">{r}</button>)}</div>}
                 </div>
               )}
             </div>

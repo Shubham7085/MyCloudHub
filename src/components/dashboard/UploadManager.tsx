@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { useUploadStore } from '../../store/uploadStore';
+import { useUploadStore, getSavedSessions } from '../../store/uploadStore';
 import { Pause, Play, X, Check, AlertCircle, RotateCcw } from 'lucide-react';
 import { formatSize } from '../../lib/fileUtils';
 
@@ -11,7 +11,9 @@ const fmtTime = (s?: number) => {
 };
 
 export function UploadManager() {
-  const { tasks, pauseTask, resumeTask, cancelTask, clearCompleted } = useUploadStore();
+  const { tasks, pauseTask, resumeTask, cancelTask, clearCompleted, addTasks } = useUploadStore();
+  const [saved, setSaved] = useState(() => getSavedSessions());
+  const fileRef = useRef<HTMLInputElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [hidden, setHidden] = useState(false);
   const doneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -35,6 +37,16 @@ export function UploadManager() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allDone, active.length, errors.length]);
 
+  if ((!visible.length || hidden) && saved.length) return (
+    <div className="fixed right-4 bottom-28 md:bottom-24 z-50 glass-strong rounded-3xl p-3.5 w-[19rem] max-w-[calc(100vw-2rem)]">
+      <p className="text-sm font-extrabold">{saved.length} upload was left incomplete</p>
+      <p className="text-xs text-muted-foreground mt-1 break-all">{saved.map(x => x.name).slice(0, 3).join(', ')}</p>
+      <p className="text-xs text-muted-foreground mt-1">Select the same file again and the upload will continue from where it stopped.</p>
+      <input ref={fileRef} type="file" multiple className="hidden" onChange={e => { const fs = [...(e.target.files || [])]; fs.forEach(f => { const sv = saved.find(x => x.name === f.name && x.size === f.size); if (sv) addTasks([f], sv.driveId, sv.folderId); }); setSaved([]); }} />
+      <button className="mt-2.5 w-full rounded-full bg-gradient-to-r from-blue-600 to-violet-600 text-white text-sm font-bold py-2" onClick={() => fileRef.current?.click()}>Select file to resume</button>
+      <button className="mt-1.5 w-full text-xs text-muted-foreground" onClick={() => { localStorage.removeItem('mch-upload-sessions'); setSaved([]); }}>Dismiss</button>
+    </div>
+  );
   if (!visible.length || hidden) return null;
 
   const totalBytes = visible.reduce((a, t) => a + t.totalBytes, 0);
@@ -54,7 +66,7 @@ export function UploadManager() {
             className="glass-strong rounded-[1.6rem] w-[19rem] max-w-[calc(100vw-2rem)] p-3.5 max-h-[55vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-2">
               <p className="text-sm font-extrabold text-foreground">
-                {errors.length ? 'Upload problem' : allDone ? 'Upload complete' : `Uploading ${completed.length}/${visible.length} files${tasks.some(x => x.status === 'pending') ? ` · ${tasks.filter(x => x.status === 'pending').length} queue me` : ''}`}
+                {errors.length ? 'Upload problem' : allDone ? 'Upload complete' : `Uploading ${completed.length}/${visible.length} files${tasks.some(x => x.status === 'pending') ? ` · ${tasks.filter(x => x.status === 'pending').length} in queue` : ''}`}
               </p>
               <button aria-label="Close upload details" onClick={() => setExpanded(false)} className="w-7 h-7 rounded-full bg-white/50 dark:bg-white/10 flex items-center justify-center"><X className="w-4 h-4" /></button>
             </div>
@@ -83,7 +95,7 @@ export function UploadManager() {
                 </div>
               ))}
             </div>
-            {visible.length > 50 && <p className="mt-2 text-[11px] font-bold text-muted-foreground">+{visible.length - 50} aur files queue me hain</p>}
+            {visible.length > 50 && <p className="mt-2 text-[11px] font-bold text-muted-foreground">+{visible.length - 50} aur files in queue hain</p>}
             {!allDone && speed > 0 && (
               <p className="mt-2.5 text-[11px] font-bold text-blue-600">{formatSize(speed)}/s · {fmtTime(eta)} · {formatSize(uploadedBytes)} of {formatSize(totalBytes)}</p>
             )}

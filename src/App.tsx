@@ -19,6 +19,10 @@ const Analytics = lazy(() => import('./pages/Analytics').then(m => ({ default: m
 const CrossDriveView = lazy(() => import('./pages/CrossDriveView').then(m => ({ default: m.CrossDriveView })));
 const ConnectedDrives = lazy(() => import('./pages/ConnectedDrives').then(m => ({ default: m.ConnectedDrives })));
 const CategoryView = lazy(() => import('./pages/CategoryView').then(m => ({ default: m.CategoryView })));
+const PrivacyPage = lazy(() => import('./pages/Legal').then(m => ({ default: m.PrivacyPage })));
+const TermsPage = lazy(() => import('./pages/Legal').then(m => ({ default: m.TermsPage })));
+const AboutPage = lazy(() => import('./pages/Legal').then(m => ({ default: m.AboutPage })));
+const SharePage = lazy(() => import('./pages/SharePage').then(m => ({ default: m.SharePage })));
 import { ThemeProvider } from './components/ThemeProvider';
 import { UploadManager } from './components/dashboard/UploadManager';
 import { useEffect, lazy, Suspense } from 'react';
@@ -32,7 +36,7 @@ function AppContent() {
     checkAuth();
   }, [checkAuth]);
 
-  if (isLoading) {
+  if (isLoading && !['/privacy','/terms','/about'].includes(window.location.pathname) && !window.location.pathname.startsWith('/s/')) {
     return (
       <div className="h-screen w-screen flex flex-col items-center justify-center bg-background">
         <div className="bg-blue-600 p-3 rounded-2xl text-white shadow-lg mb-4 animate-bounce">
@@ -54,6 +58,10 @@ function AppContent() {
           <Route path="/reset-password" element={<ResetPassword />} />
         </Route>
 
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="/s/:token" element={<SharePage />} />
         {/* Protected App Routes */}
         <Route element={<ProtectedRoute />}>
           <Route element={<MainLayout />}>

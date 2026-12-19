@@ -60,7 +60,7 @@ export function passwordResetEmail(name: string, resetUrl: string, appUrl: strin
     'We received a request to reset your MyCloudHub password.',
     `Reset link (valid for 1 hour, one-time use): ${resetUrl}`,
     '',
-    'Agar ye request aapne nahi ki, to is email ko ignore karein — aapka password nahi badlega.',
+    'If you did not request this, ignore this email — your password will not change.',
     '',
     '— MyCloudHub · Store · Sync · Access Anywhere',
   ].join('\n');
@@ -77,12 +77,12 @@ export function passwordResetEmail(name: string, resetUrl: string, appUrl: strin
 <tr><td style="padding:20px 32px 8px;color:#1e293b;font-size:15px;line-height:1.65;">
 <p style="margin:0 0 12px;">Hi <strong>${safeName}</strong>,</p>
 <p style="margin:0 0 12px;">We received a request to reset your MyCloudHub password. Tap the button below to set a new one.</p>
-<p style="margin:0 0 20px;color:#475569;">Password reset karne ke liye neeche wale button par tap karein. Ye link <strong>1 ghante</strong> ke liye valid hai aur sirf <strong>ek baar</strong> use hoga.</p>
+<p style="margin:0 0 20px;color:#475569;">Tap the button below to reset your password. This link is valid for <strong>1 hour</strong> and can be used only <strong>once</strong>.</p>
 <table role="presentation" cellpadding="0" cellspacing="0" align="center"><tr><td style="border-radius:999px;background:linear-gradient(90deg,#2563eb,#9333ea);">
 <a href="${resetUrl}" style="display:inline-block;padding:14px 34px;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none;border-radius:999px;">Reset Password</a>
 </td></tr></table>
-<p style="margin:22px 0 18px;font-size:13px;color:#64748b;">Button kaam na kare to email ke plain-text hisse me diya link copy karke browser me kholein.</p>
-<p style="margin:0;font-size:13px;color:#64748b;">Agar ye request aapne nahi ki, to is email ko ignore karein — aapka password nahi badlega.</p>
+<p style="margin:22px 0 18px;font-size:13px;color:#64748b;">If the button does not work, copy the link from the plain-text part of this email into your browser.</p>
+<p style="margin:0;font-size:13px;color:#64748b;">If you did not request this, ignore this email — your password will not change.</p>
 </td></tr>
 <tr><td style="padding:18px 32px 26px;text-align:center;font-size:12px;color:#94a3b8;">MyCloudHub · Your files are safe and synced.</td></tr>
 </table>
@@ -97,8 +97,8 @@ export function otpEmail(name: string, otp: string) {
   const text = [
     `Hi ${safeName},`, '',
     `Your MyCloudHub verification code is: ${otp}`, '',
-    'Ye code 10 minute ke liye valid hai. Account banane ke liye website par ye code dalen.',
-    'Agar ye request aapne nahi ki, to is email ko ignore karein.', '',
+    'This code is valid for 10 minutes. Enter it on the website to create your account.',
+    'If you did not request this, ignore this email.', '',
     '— MyCloudHub',
   ].join('\n');
   const html = `<!doctype html><html><body style="margin:0;padding:0;background:#eef1ff;font-family:Arial,sans-serif;">
@@ -107,9 +107,9 @@ export function otpEmail(name: string, otp: string) {
 <tr><td style="text-align:center;color:#0f1e4d;font-size:24px;font-weight:800;">MyCloudHub</td></tr>
 <tr><td style="padding-top:18px;color:#1e293b;font-size:15px;line-height:1.65;">
 <p style="margin:0 0 12px;">Hi <strong>${safeName}</strong>,</p>
-<p style="margin:0 0 16px;">Account banane ke liye apna verification code neeche hai. Ye code <strong>10 minute</strong> ke liye valid hai.</p>
+<p style="margin:0 0 16px;">Your verification code to create your account is below. This code is valid for <strong>10 minutes</strong>.</p>
 <div style="text-align:center;font-size:36px;font-weight:800;letter-spacing:10px;color:#4f46e5;background:#eef2ff;border-radius:16px;padding:16px 8px;">${otp}</div>
-<p style="margin:18px 0 0;font-size:13px;color:#64748b;">Agar ye request aapne nahi ki, to is email ko ignore karein. Code kisi ke saath share na karein.</p>
+<p style="margin:18px 0 0;font-size:13px;color:#64748b;">If you did not request this, ignore this email. Do not share the code with anyone.</p>
 </td></tr></table></td></tr></table></body></html>`;
   return { subject, html, text };
 }

@@ -133,7 +133,7 @@ export function ConnectedDrives() {
                     size="icon"
                     className="text-red-500 hover:text-red-600 hover:bg-red-50"
                     onClick={async () => {
-                      if (await confirmDialog('Disconnect this drive?', 'Files Drive me safe rahenge, sirf MyCloudHub se hat jayega.', 'Disconnect')) {
+                      if (await confirmDialog('Disconnect this drive?', 'Your files stay safe in Drive; only the MyCloudHub connection is removed.', 'Disconnect')) {
                         disconnectDrive(drive.id);
                         toast('Drive disconnected.', 'success');
                       }

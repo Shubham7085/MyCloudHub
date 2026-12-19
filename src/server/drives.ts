@@ -286,7 +286,26 @@ async function aiEnabledFor(userId: string): Promise<boolean> {
   try { const u = await db.collection('users').doc(userId).get(); return u.exists && u.data()?.preferences?.aiEnabled === true; } catch { return false; }
 }
 router.get('/ai/status', requireAuth, async (req: AuthRequest, res) => {
-  res.json({ configured: !!geminiKey(), enabled: await aiEnabledFor(req.user!.id), model: geminiModel() });
+  const now = new Date();
+  const hourKey = now.toISOString().slice(0, 13), dayKey = now.toISOString().slice(0, 10);
+  let usedHour = 0, usedToday = 0, totalTagged = 0;
+  try {
+    const u = await db.collection('aiUsage').doc(req.user!.id).get();
+    const d: any = u.exists ? u.data() : {};
+    usedHour = d.hourKey === hourKey ? Number(d.hourCount || 0) : 0;
+    usedToday = d.dayKey === dayKey ? Number(d.dayCount || 0) : 0;
+    const idx = await db.collection('aiFileIndex').where('user_id', '==', req.user!.id).get();
+    totalTagged = idx.size;
+  } catch {}
+  const reset = new Date(now); reset.setUTCMinutes(0, 0, 0); reset.setUTCHours(reset.getUTCHours() + 1);
+  res.json({ configured: !!geminiKey(), enabled: await aiEnabledFor(req.user!.id), model: geminiModel(),
+    usage: { usedHour, limitHour: 60, remainingHour: Math.max(0, 60 - usedHour), usedToday, totalTagged, resetAt: reset.toISOString() } });
+});
+router.get('/ai/index', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const idx = await db.collection('aiFileIndex').where('user_id', '==', req.user!.id).get();
+    res.json({ items: idx.docs.map(d => { const x: any = d.data(); return { driveId: x.driveId, fileId: x.fileId, name: x.name, tags: x.tags || [], caption: x.caption || '' }; }) });
+  } catch { res.json({ items: [] }); }
 });
 router.get('/ai/indexed', requireAuth, async (req: AuthRequest, res) => {
   try {
@@ -298,8 +317,8 @@ router.post('/ai/analyze', requireAuth, rateLimit({ windowMs: 3600000, max: 60 }
   const { driveId, fileId, name, mimeType, size, imageBase64 } = req.body || {};
   if (!validDriveId(driveId) || !validDriveId(fileId) || typeof imageBase64 !== 'string' || imageBase64.length > 900000)
     return res.status(400).json({ error: 'Invalid analyze request' });
-  if (!geminiKey()) return res.status(503).json({ error: 'AI abhi setup nahi hai — GEMINI_API_KEY add karna hoga.' });
-  if (!(await aiEnabledFor(req.user!.id))) return res.status(403).json({ error: 'AI band hai — Profile me AI photo search on karo.' });
+  if (!geminiKey()) return res.status(503).json({ error: 'AI is not set up yet — add GEMINI_API_KEY.' });
+  if (!(await aiEnabledFor(req.user!.id))) return res.status(403).json({ error: 'AI is off — turn on AI photo search in Profile.' });
   const driveDoc = await db.collection('drives').doc(driveId).get();
   if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
   try {
@@ -314,11 +333,11 @@ router.post('/ai/analyze', requireAuth, rateLimit({ windowMs: 3600000, max: 60 }
       const detail = await r.json().catch(() => null) as any;
       const gmsg = String(detail?.error?.message || '').replace(/AIza[\w-]+/g, '[key]').slice(0, 220);
       console.error('Gemini error', r.status, model, gmsg);
-      const hint = r.status === 404 ? 'AI model purana/band ho gaya hai — app update chahiye.'
-        : r.status === 400 && /api key/i.test(gmsg) ? 'GEMINI_API_KEY galat hai — Vercel me sahi key dal kar redeploy karo.'
-        : r.status === 403 ? 'Gemini free tier is project par band hai ya key par restriction hai — AI Studio me project/key check karo.'
-        : r.status === 429 ? 'Gemini free limit khatm ho gayi hai — kuch der baad try karo.'
-        : 'AI service se jawab nahi aaya, baad me try karo.';
+      const hint = r.status === 404 ? 'The AI model is outdated — the app needs an update.'
+        : r.status === 400 && /api key/i.test(gmsg) ? 'GEMINI_API_KEY is incorrect — add the correct key in Vercel and redeploy.'
+        : r.status === 403 ? 'Gemini free tier is unavailable for this project or the key is restricted — check the project and key in AI Studio.'
+        : r.status === 429 ? 'Gemini free limit reached — please try again later.'
+        : 'No response from the AI service. Please try again later.';
       return res.status(502).json({ error: hint, code: 'GEMINI_' + r.status, model, detail: gmsg || undefined });
     }
     const data: any = await r.json();
@@ -335,8 +354,16 @@ router.post('/ai/analyze', requireAuth, rateLimit({ windowMs: 3600000, max: 60 }
       driveName: driveDoc.data()!.name || 'Google Drive',
       ...ai, analyzedAt: new Date().toISOString(),
     });
+    try {
+      const now = new Date(), hourKey = now.toISOString().slice(0, 13), dayKey = now.toISOString().slice(0, 10);
+      const ref = db.collection('aiUsage').doc(req.user!.id);
+      const cur: any = (await ref.get()).data() || {};
+      await ref.set({ hourKey, dayKey,
+        hourCount: cur.hourKey === hourKey ? Number(cur.hourCount || 0) + 1 : 1,
+        dayCount: cur.dayKey === dayKey ? Number(cur.dayCount || 0) + 1 : 1 }, { merge: true });
+    } catch {}
     res.json({ ai });
-  } catch (err) { console.error('AI analyze error:', err); res.status(500).json({ error: 'AI analyze nahi ho paya' }); }
+  } catch (err) { console.error('AI analyze error:', err); res.status(500).json({ error: 'AI analysis failed' }); }
 });
 
 // 5. Search across all drives (filename + AI tags/caption/OCR)
@@ -370,7 +397,7 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
       const response = await drive.files.list({
         q: `name contains '${String(query).slice(0,200).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}' and trashed = false`,
         fields: 'files(id, name, mimeType, size, modifiedTime, webViewLink)',
-        pageSize: 10
+        pageSize: Math.min(50, Math.max(10, parseInt(String(req.query.limit||'25'),10)||25))
       });
 
       const files = (response.data.files || []).filter(f => !allResults.some(r => r.id === f.id)).map(f => ({ ...f, driveName: driveRecord.name, driveId: driveRecord.id || doc.id }));
@@ -381,7 +408,7 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
     }
   }
 
-  res.json({ results: allResults });
+  res.json({ results: allResults, total: allResults.length });
 });
 
 // 6. Cross-drive queries
@@ -428,7 +455,7 @@ router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
           q,
           orderBy,
           fields: 'files(id, name, mimeType, size, modifiedTime, trashedTime, thumbnailLink, webViewLink, owners)',
-          pageSize: 20
+          pageSize: Math.min(200, Math.max(20, parseInt(String(req.query.limit||'100'),10)||100))
         });
 
         return (response.data.files || []).map(f => ({ ...f, driveName: driveRecord.name, driveId: driveRecord.id || doc.id }));
@@ -444,7 +471,7 @@ router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
 
     allFiles.sort((a, b) => new Date(b.modifiedTime).getTime() - new Date(a.modifiedTime).getTime());
 
-    res.json({ files: allFiles.slice(0, 50) });
+    res.json({ files: allFiles.slice(0, Math.min(500, Math.max(50, parseInt(String(req.query.limit||'200'),10)||200))) });
   } catch (err) {
     console.error('Cross-drive query error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -703,6 +730,94 @@ router.get('/:id/files/:fileId/thumbnail', requireAuth, async (req: AuthRequest,
   } catch (error: any) {
     await sendDriveError(res, error, driveDoc, 'Failed to load thumbnail');
   }
+});
+
+
+// ---- Share links (expiry + optional password) ----
+const hashPw = (pw: string, salt: string) => crypto.createHash('sha256').update(salt + ':' + pw).digest('hex');
+router.post('/:id/files/:fileId/share', requireAuth, async (req: AuthRequest, res) => {
+  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
+  const days = Math.min(365, Math.max(1, parseInt(String(req.body?.days || 7), 10) || 7));
+  const password = typeof req.body?.password === 'string' && req.body.password ? String(req.body.password).slice(0, 100) : '';
+  const token = crypto.randomBytes(24).toString('base64url');
+  const salt = crypto.randomBytes(8).toString('hex');
+  await db.collection('shareLinks').doc(sha256(token)).set({
+    user_id: req.user!.id, driveId: req.params.id, fileId: req.params.fileId,
+    name: String(req.body?.name || 'Shared file').slice(0, 300),
+    expiresAt: new Date(Date.now() + days * 86400000).toISOString(),
+    pwHash: password ? hashPw(password, salt) : '', salt, createdAt: new Date().toISOString(),
+  });
+  res.json({ url: `${APP_URL}/s/${token}`, expiresInDays: days });
+});
+async function loadShare(req: express.Request, res: express.Response) {
+  const doc = await db.collection('shareLinks').doc(sha256(String(req.params.token || ''))).get();
+  if (!doc.exists) { res.status(404).json({ error: 'Link not found or no longer active' }); return null; }
+  const sh: any = doc.data();
+  if (new Date(sh.expiresAt).getTime() < Date.now()) { res.status(410).json({ error: 'This link has expired' }); return null; }
+  if (sh.pwHash) {
+    const pw = String((req.body?.password ?? req.query.password ?? '') as string);
+    if (!pw || hashPw(pw, sh.salt) !== sh.pwHash) { res.status(401).json({ error: 'Password required', needsPassword: true }); return null; }
+  }
+  return sh;
+}
+router.post('/share/:token', rateLimit({ windowMs: 600000, max: 30 }), async (req, res) => {
+  const sh = await loadShare(req, res); if (!sh) return;
+  res.json({ name: sh.name, expiresAt: sh.expiresAt });
+});
+router.post('/share/:token/download', rateLimit({ windowMs: 600000, max: 30 }), async (req, res) => {
+  const sh = await loadShare(req, res); if (!sh) return;
+  const driveDoc = await db.collection('drives').doc(sh.driveId).get();
+  if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
+  try {
+    const drive = google.drive({ version: 'v3', auth: getDriveAuth(req, driveDoc, driveDoc.data()!) });
+    const meta = await drive.files.get({ fileId: sh.fileId, fields: 'name,mimeType,size' });
+    res.setHeader('Content-Type', meta.data.mimeType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', contentDisposition(meta.data.name || sh.name));
+    const r = await drive.files.get({ fileId: sh.fileId, alt: 'media' }, { responseType: 'stream' });
+    r.data.on('error', () => { if (!res.headersSent) res.status(500).end(); }).pipe(res);
+  } catch (e) { console.error('share download', e); if (!res.headersSent) res.status(500).json({ error: 'Download failed' }); }
+});
+
+// ---- Folder ZIP download (store-only zip, streamed) ----
+const CRC_TABLE = (() => { const t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } return t; })();
+const crc32 = (buf: Buffer) => { let c = -1; for (let i = 0; i < buf.length; i++) c = (c >>> 8) ^ CRC_TABLE[(c ^ buf[i]) & 0xff]; return (c ^ -1) >>> 0; };
+router.get('/:id/folders/:folderId/zip', requireAuth, async (req: AuthRequest, res) => {
+  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
+  try {
+    const drive = google.drive({ version: 'v3', auth: getDriveAuth(req, driveDoc, driveDoc.data()!) });
+    const list = await drive.files.list({ q: `'${req.params.folderId}' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'`, fields: 'files(id,name,size,mimeType)', pageSize: 200 });
+    const files = (list.data.files || []).filter(f => !String(f.mimeType).includes('google-apps')).slice(0, 200);
+    const total = files.reduce((a, f) => a + Number(f.size || 0), 0);
+    if (!files.length) return res.status(404).json({ error: 'Folder is empty' });
+    if (total > 500 * 1024 * 1024) return res.status(413).json({ error: 'Folder is larger than 500 MB — download it in smaller parts' });
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', contentDisposition('folder.zip'));
+    const central: Buffer[] = []; let offset = 0;
+    for (const f of files) {
+      const r = await drive.files.get({ fileId: f.id!, alt: 'media' }, { responseType: 'arraybuffer' });
+      const data = Buffer.from(r.data as ArrayBuffer);
+      const name = Buffer.from(String(f.name || 'file').replace(/[\\/:*?"<>|]/g, '_'));
+      const crc = crc32(data);
+      const local = Buffer.alloc(30);
+      local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6);
+      local.writeUInt32LE(crc, 14); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22);
+      local.writeUInt16LE(name.length, 26);
+      res.write(local); res.write(name); res.write(data);
+      const cen = Buffer.alloc(46);
+      cen.writeUInt32LE(0x02014b50, 0); cen.writeUInt16LE(20, 4); cen.writeUInt16LE(20, 6); cen.writeUInt16LE(0x0800, 8);
+      cen.writeUInt32LE(crc, 16); cen.writeUInt32LE(data.length, 20); cen.writeUInt32LE(data.length, 24);
+      cen.writeUInt16LE(name.length, 28); cen.writeUInt32LE(offset, 42);
+      central.push(cen, name);
+      offset += 30 + name.length + data.length;
+    }
+    const cenBuf = Buffer.concat(central);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+    end.writeUInt32LE(cenBuf.length, 12); end.writeUInt32LE(offset, 16);
+    res.write(cenBuf); res.end(end);
+  } catch (e) { console.error('zip', e); if (!res.headersSent) res.status(500).json({ error: 'Could not create ZIP' }); else res.end(); }
 });
 
 // 13. Disconnect Drive

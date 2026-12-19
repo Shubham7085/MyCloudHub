@@ -92,10 +92,10 @@ export function AvatarCropModal({ file, onCancel, onSave }: {
     <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4" role="dialog" aria-label="Crop profile photo">
       <div className="glass w-full max-w-sm rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl">
         <div className="flex items-center justify-between mb-1">
-          <h2 className="font-bold text-foreground text-lg">Photo crop karein</h2>
+          <h2 className="font-bold text-foreground text-lg">Crop photo</h2>
           <button aria-label="Cancel" onClick={onCancel} className="p-2 rounded-full hover:bg-muted text-muted-foreground"><X className="w-5 h-5" /></button>
         </div>
-        <p className="text-xs text-muted-foreground mb-4">Photo ko drag karke set karein, pinch ya slider se zoom karein.</p>
+        <p className="text-xs text-muted-foreground mb-4">Drag to position the photo, pinch or use the slider to zoom.</p>
 
         <div className="mx-auto relative overflow-hidden rounded-full ring-4 ring-primary/30 bg-muted touch-none select-none cursor-grab active:cursor-grabbing"
           style={{ width: VIEW, height: VIEW }}

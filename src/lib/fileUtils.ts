@@ -17,7 +17,7 @@ export const formatSize = (bytesStr?: string | number) => {
 
 export const formatDate = (dateStr: string) => {
   if (!dateStr) return '';
-  return new Date(dateStr).toLocaleDateString(undefined, {
+  return new Date(dateStr).toLocaleDateString('en-IN', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',

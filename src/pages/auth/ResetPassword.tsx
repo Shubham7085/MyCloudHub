@@ -17,8 +17,8 @@ export function ResetPassword() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
-    if (password.length < 8) return setError('Password kam se kam 8 character ka rakhein.');
-    if (password !== confirm) return setError('Dono password ek jaise nahi hain.');
+    if (password.length < 8) return setError('Password must be at least 8 characters.');
+    if (password !== confirm) return setError('Passwords do not match.');
     setBusy(true);
     try {
       const res = await fetch('/api/auth/reset-password', {
@@ -32,8 +32,8 @@ export function ResetPassword() {
       setTimeout(() => navigate('/login'), 2200);
     } catch (err: any) {
       setError(err.message === 'Token expired'
-        ? 'Ye link expire ho gaya hai. Forgot password se naya link mangayein.'
-        : 'Ye link sahi nahi hai ya pehle use ho chuka hai. Naya link mangayein.');
+        ? 'This link has expired. Request a new one from Forgot password.'
+        : 'This link is invalid or has already been used. Request a new one.');
     } finally {
       setBusy(false);
     }
@@ -43,9 +43,9 @@ export function ResetPassword() {
     return (
       <div className="w-full text-center">
         <AlertCircle className="w-10 h-10 mx-auto mb-4 text-red-500" />
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">Link incomplete hai</h1>
-        <p className="text-sm text-muted-foreground mt-3 mb-8">Email me aaya pura reset link kholein, ya naya link mangayein.</p>
-        <Link to="/forgot-password"><Button className="w-full">Naya reset link mangayein</Button></Link>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">Incomplete link</h1>
+        <p className="text-sm text-muted-foreground mt-3 mb-8">Open the full reset link from your email, or request a new one.</p>
+        <Link to="/forgot-password"><Button className="w-full">Request a new reset link</Button></Link>
       </div>
     );
   }
@@ -57,8 +57,8 @@ export function ResetPassword() {
           <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
         </div>
         <h1 className="text-2xl font-bold tracking-tight text-foreground">Password badal gaya 🎉</h1>
-        <p className="text-sm text-muted-foreground mt-3 mb-8">Ab naye password se login karein. Login page par le ja rahe hain…</p>
-        <Link to="/login"><Button className="w-full">Login karein</Button></Link>
+        <p className="text-sm text-muted-foreground mt-3 mb-8">Now log in with your new password. Taking you to the login page…</p>
+        <Link to="/login"><Button className="w-full">Log in</Button></Link>
       </div>
     );
   }
@@ -66,7 +66,7 @@ export function ResetPassword() {
   return (
     <div className="w-full">
       <div className="mb-8">
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">Naya password banayein</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">Create a new password</h1>
         <p className="text-sm text-muted-foreground mt-2">Kam se kam 8 character ka password rakhein.</p>
       </div>
       <form onSubmit={onSubmit} className="space-y-5">
@@ -79,7 +79,7 @@ export function ResetPassword() {
           <Input type="password" value={confirm} onChange={(e: any) => setConfirm(e.target.value)} placeholder="••••••••" icon={<Lock className="w-4 h-4" />} autoComplete="new-password" />
         </div>
         {error && <p className="text-sm font-medium text-red-500">{error}</p>}
-        <Button type="submit" className="w-full" isLoading={busy}>Password reset karein</Button>
+        <Button type="submit" className="w-full" isLoading={busy}>Reset password</Button>
       </form>
     </div>
   );

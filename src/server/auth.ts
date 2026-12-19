@@ -33,19 +33,19 @@ router.post('/register/send-otp', rateLimit({windowMs:3600000,max:10,keyByEmail:
     if(name.length<2||name.length>100||!validEmail(email)) return res.status(400).json({error:'Valid name and email required'});
     const existing = await db.collection('users').where('email','==',email).get();
     if(!existing.empty) return res.status(400).json({error:'Email already exists. Please log in.'});
-    if(!emailConfigured()) return res.status(503).json({error:'Email service setup nahi hai — OTP nahi bheja ja sakta.'});
+    if(!emailConfigured()) return res.status(503).json({error:'Email service is not set up — OTP cannot be sent.'});
     const ref = db.collection('signupOtps').doc(otpDocId(email));
     const prev = await ref.get();
     const last = prev.exists ? new Date(prev.data()!.last_sent_at||0).getTime() : 0;
     const wait = Math.ceil((60000-(Date.now()-last))/1000);
-    if(wait>0) return res.status(429).json({error:`OTP dobara bhejne ke liye ${wait} second ruko.`, retryAfter: wait});
+    if(wait>0) return res.status(429).json({error:`Please wait ${wait} seconds before requesting another OTP.`, retryAfter: wait});
     const otp = String(crypto.randomInt(100000,1000000));
     await ref.set({ name, email, otp_hash: otpHash(email,otp), attempts:0,
       expires_at:new Date(Date.now()+600000).toISOString(), last_sent_at:new Date().toISOString() });
     try { const mail=otpEmail(name,otp); await sendEmail(email,mail.subject,mail.html,mail.text); }
     catch(e){ await ref.delete().catch(()=>{}); console.error('OTP email failed:',(e as Error).message);
-      return res.status(502).json({error:'OTP email nahi gaya. Email check karke dobara try karo.'}); }
-    res.json({ success:true, message:'OTP bhej diya hai. Inbox ke saath Spam folder bhi check karo.' });
+      return res.status(502).json({error:'OTP email could not be sent. Check the email address and try again.'}); }
+    res.json({ success:true, message:'OTP sent. Please check your inbox and Spam folder.' });
   } catch(e){ console.error('Send OTP error:',e); res.status(500).json({error:'Internal server error'}); }
 });
 
@@ -58,10 +58,10 @@ router.post('/register/verify', rateLimit({windowMs:3600000,max:20,keyByEmail:tr
     const existing = await db.collection('users').where('email','==',email).get();
     if(!existing.empty) return res.status(400).json({error:'Email already exists. Please log in.'});
     const ref = db.collection('signupOtps').doc(otpDocId(email)); const doc = await ref.get();
-    if(!doc.exists) return res.status(400).json({error:'OTP nahi mila — pehle OTP bhejo.'});
+    if(!doc.exists) return res.status(400).json({error:'OTP not found — please request an OTP first.'});
     const d:any = doc.data();
-    if(new Date(d.expires_at) < new Date()){ await ref.delete(); return res.status(400).json({error:'OTP expire ho gaya — naya OTP bhejo.'}); }
-    if((d.attempts||0) >= 5){ await ref.delete(); return res.status(429).json({error:'Bahut galat OTP try hue — naya OTP bhejo.'}); }
+    if(new Date(d.expires_at) < new Date()){ await ref.delete(); return res.status(400).json({error:'OTP expired — please request a new one.'}); }
+    if((d.attempts||0) >= 5){ await ref.delete(); return res.status(429).json({error:'Too many incorrect OTP attempts — request a new OTP.'}); }
     const ok = crypto.timingSafeEqual(Buffer.from(otpHash(email,otp)), Buffer.from(String(d.otp_hash||'')));
     if(!ok){ await ref.update({attempts:(d.attempts||0)+1});
       return res.status(400).json({error:`Galat OTP. ${4-(d.attempts||0)} try bache hain.`}); }
@@ -76,7 +76,7 @@ router.post('/register/verify', rateLimit({windowMs:3600000,max:20,keyByEmail:tr
 });
 
 // Old direct register is closed — OTP flow above is the only signup path.
-router.post('/register', (_req,res)=>res.status(400).json({error:'Account banane ke liye email OTP verify karo.'}));
+router.post('/register', (_req,res)=>res.status(400).json({error:'Verify your email OTP to create an account.'}));
 
 // Login
 router.post('/login', rateLimit({windowMs:900000,max:10,keyByEmail:true}), async (req, res) => {

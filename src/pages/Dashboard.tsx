@@ -157,7 +157,7 @@ export function Dashboard() {
             <p className="text-[12px] sm:text-sm text-muted-foreground mt-1 font-medium">{drives.length > 0 ? 'Your files are safe and synced.' : 'Connect a drive to get started.'}</p>
             {drives.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
-                <span className="glass rounded-full px-2 py-0.5 text-[10px] font-bold text-foreground/80 whitespace-nowrap">{totalFiles.toLocaleString()} files</span>
+                <span className="glass rounded-full px-2 py-0.5 text-[10px] font-bold text-foreground/80 whitespace-nowrap">{totalFiles.toLocaleString('en-IN')} files</span>
                 <span className="glass rounded-full px-2 py-0.5 text-[10px] font-bold text-foreground/80 whitespace-nowrap">{drives.length} {drives.length === 1 ? 'drive' : 'drives'}</span>
                 {latestLabel && <span className="glass rounded-full px-2 py-0.5 text-[10px] font-bold text-foreground/80 whitespace-nowrap">Updated {latestLabel}</span>}
               </div>
@@ -200,7 +200,7 @@ export function Dashboard() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] sm:text-sm font-extrabold text-foreground leading-tight break-words">{c.label}</p>
-                  <p className="text-[11px] text-muted-foreground font-medium mt-0.5">{c.count.toLocaleString()} files · {formatSize(c.size)}</p>
+                  <p className="text-[11px] text-muted-foreground font-medium mt-0.5">{c.count.toLocaleString('en-IN')} files · {formatSize(c.size)}</p>
                 </div>
                 <ChevronRight className="w-3.5 h-4 text-muted-foreground shrink-0 hidden min-[400px]:block" />
               </div>

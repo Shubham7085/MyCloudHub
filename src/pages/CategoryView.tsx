@@ -37,6 +37,21 @@ export function CategoryView() {
   const [analyzingId, setAnalyzingId] = useState<string | null>(null);
   const [aiInfo, setAiInfo] = useState<Record<string, string>>({});
   const aiEnabled = usePrefsStore(s => s.aiEnabled);
+  const [visible, setVisible] = useState(60);
+  const [similar, setSimilar] = useState<{ tag: string; files: SmartFile[] }[]>([]);
+  useEffect(() => { setVisible(60); }, [category, filters]);
+  useEffect(() => {
+    if (category !== 'images' || !allFiles.length) { setSimilar([]); return; }
+    fetch('/api/drives/ai/index', { credentials: 'include' }).then(r => r.ok ? r.json() : { items: [] }).then(d => {
+      const byKey = new Map<string, SmartFile>(allFiles.map(f => [`${f.driveId}_${f.id}`, f] as [string, SmartFile]));
+      const groups = new Map<string, SmartFile[]>();
+      for (const it of d.items || []) for (const t of (it.tags || []).slice(0, 6)) {
+        const f = byKey.get(`${it.driveId}_${it.fileId}`); if (!f) continue;
+        const arr = groups.get(t) || []; if (!arr.some(x => x.id === f.id)) arr.push(f); groups.set(t, arr);
+      }
+      setSimilar([...groups.entries()].filter(([, fs]) => fs.length >= 3).sort((a, b) => b[1].length - a[1].length).slice(0, 6).map(([tag, files]) => ({ tag, files })));
+    }).catch(() => setSimilar([]));
+  }, [category, allFiles]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -44,7 +59,7 @@ export function CategoryView() {
       setAllFiles(await fetchAllDriveFiles());
       setError(null);
     } catch {
-      setError('Files load nahi ho payi. Dobara try karo.');
+      setError('Could not load files. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -54,7 +69,7 @@ export function CategoryView() {
   // Same dataset + same filter the Dashboard tile counted from.
   const files = useMemo(() => applyFileFilters(filterByCategory(allFiles, category), filters), [allFiles, category, filters]);
   const driveOptions = useMemo(() => [...new Map(allFiles.map(f => [f.driveId, { id: f.driveId, name: f.driveName }])).values()], [allFiles]);
-  const handleAnalyze = async (file: SmartFile) => { setAnalyzingId(file.id); try { const ai = await analyzeImageFile(file); setAiInfo(p => ({ ...p, [file.id]: ai.caption + (ai.tags.length ? ' • ' + ai.tags.join(', ') : '') })); toast('AI tags lag gaye — ab search me milegi.', 'success'); } catch (e:any) { toast(e?.message || 'AI analyze nahi ho paya', 'error'); } finally { setAnalyzingId(null); } };
+  const handleAnalyze = async (file: SmartFile) => { setAnalyzingId(file.id); try { const ai = await analyzeImageFile(file); setAiInfo(p => ({ ...p, [file.id]: ai.caption + (ai.tags.length ? ' • ' + ai.tags.join(', ') : '') })); toast('AI tags added — it will now appear in search.', 'success'); } catch (e:any) { toast(e?.message || 'AI analysis failed', 'error'); } finally { setAnalyzingId(null); } };
   const dupGroups = useMemo(
     () => (category === 'duplicates' ? findDuplicateGroups(allFiles) : []),
     [allFiles, category]
@@ -72,16 +87,16 @@ export function CategoryView() {
   };
 
   const handleDelete = async (file: SmartFile) => {
-    if (!(await confirmDialog(`"${file.name}" ko trash me bheju?`, 'Ye Drive ke trash se wapas la sakte ho.', 'Trash'))) return;
+    if (!(await confirmDialog(`"${file.name}" — move to trash?`, 'You can restore it from the Drive trash.', 'Trash'))) return;
     setDeletingId(`${file.driveId}-${file.id}`);
     try {
       if (await trashFile(file)) {
         setAllFiles(prev => prev.filter(f => !(f.id === file.id && f.driveId === file.driveId)));
       } else {
-        toast('Delete nahi ho paya, dobara try karo.', 'error');
+        toast('Could not delete. Please try again.', 'error');
       }
     } catch {
-      toast('Delete nahi ho paya, dobara try karo.', 'error');
+      toast('Could not delete. Please try again.', 'error');
     } finally {
       setDeletingId(null);
     }
@@ -138,7 +153,7 @@ export function CategoryView() {
         <div className="min-w-0">
           <h1 className="text-2xl font-extrabold tracking-tight text-foreground">{meta.label}</h1>
           <p className="text-sm text-muted-foreground font-medium">
-            {loading ? 'Loading…' : `${files.length} files • ${formatSize(totalSize)} • sab connected drives se`}
+            {loading ? 'Loading…' : `${files.length} files • ${formatSize(totalSize)} • from all connected drives`}
           </p>
         </div>
       </div>
@@ -163,8 +178,8 @@ export function CategoryView() {
       ) : files.length === 0 ? (
         <div className="glass rounded-[1.75rem] p-10 flex flex-col items-center text-center gap-2">
           <Inbox className="w-8 h-8 text-muted-foreground" />
-          <p className="font-semibold text-foreground">Is category me koi file nahi hai</p>
-          <p className="text-sm text-muted-foreground">Recent files ke hisaab se yahan kuch nahi mila.</p>
+          <p className="font-semibold text-foreground">No files in this category</p>
+          <p className="text-sm text-muted-foreground">Nothing found here in your recent files.</p>
         </div>
       ) : category === 'duplicates' ? (
         <div className="space-y-4">
@@ -181,14 +196,23 @@ export function CategoryView() {
               </div>
             </section>
           ))}
-          <p className="text-[11px] text-muted-foreground">Duplicate = ek hi naam aur ek hi size wali files. Delete karne par file Drive trash me jayegi, wapas la sakte ho.</p>
+          <p className="text-[11px] text-muted-foreground">Duplicate means the same name and size. Deleting moves the file to Drive trash, where it can be restored.</p>
         </div>
       ) : (
+        <>
+        {similar.length > 0 && <div className="space-y-3 mb-4"><p className="font-bold text-sm">✨ Similar photos (by AI tags)</p>
+          <div className="flex gap-2 overflow-x-auto pb-1">{similar.map(g => (
+            <button key={g.tag} onClick={() => setPreviewFile(g.files[0] as any)} className="shrink-0 text-left glass rounded-2xl p-2 w-28">
+              <img src={driveThumbUrl(g.files[0].driveId, g.files[0].id, 300)} alt="" loading="lazy" referrerPolicy="no-referrer" className="w-full h-20 object-cover rounded-xl" />
+              <span className="block text-xs font-bold mt-1.5 truncate">{g.tag}</span><span className="text-[11px] text-muted-foreground">{g.files.length} photos</span>
+            </button>))}</div></div>}
         <div className="glass rounded-[1.75rem] overflow-hidden shadow-sm">
           <div className="divide-y divide-border/50">
-            {files.map(f => renderRow(f, false))}
+            {files.slice(0, visible).map(f => renderRow(f, false))}
           </div>
+          {visible < files.length && <button className="w-full py-4 text-sm font-semibold text-primary" onClick={() => setVisible(v => v + 60)}>Show more ({files.length - visible} remaining)</button>}
         </div>
+        </>
       )}
 
       <FilePreviewModal file={previewFile} files={files.filter((f:any) => f.mimeType?.includes('image') || f.mimeType?.includes('video'))} onClose={() => setPreviewFile(null)} />
