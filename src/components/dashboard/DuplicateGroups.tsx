@@ -3,7 +3,7 @@ import { CheckCheck, HardDrive, Trash2, X } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { formatSize, formatDate, getFileIcon, driveThumbUrl } from '../../lib/fileUtils';
 import { DuplicateGroup, SmartFile, batchDeleteFiles } from '../../lib/smartFiles';
-import { toast, confirmDialog } from '../../store/toastStore';
+import { confirmDialog } from '../../store/toastStore';
 import { notifyDone, notifyProgress, clearProgress } from '../../lib/notify';
 
 const keyOf = (f: SmartFile) => `${f.driveId}-${f.id}`;
@@ -47,7 +47,6 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
     report(true);
     // Group by drive, send chunks of 10 to the server batch endpoint
     // (10 concurrent Drive deletes server-side), 4 chunk requests at once.
-    const byId = new Map(selectedFiles.map(f => [f.id, f]));
     const chunks: { driveId: string; files: SmartFile[] }[] = [];
     const perDrive = new Map<string, SmartFile[]>();
     for (const f of selectedFiles) perDrive.set(f.driveId, [...(perDrive.get(f.driveId) || []), f]);

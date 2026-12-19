@@ -14,9 +14,7 @@ import { Avatar } from '../components/ui/Avatar';
 import { AvatarCropModal } from '../components/profile/AvatarCropModal';
 import { BulkAiAnalyze } from '../components/dashboard/BulkAiAnalyze';
 import { AutoBackupCard } from '../components/dashboard/AutoBackupCard';
-import { ViewerAccessCard } from '../components/profile/ViewerAccessCard';
-import { Eye } from 'lucide-react';
-import { LogOut, User, Mail, Globe, Palette, Camera, HardDrive, ShieldCheck, Bell, Trash2, LayoutGrid, UploadCloud, ChevronRight, Sparkles } from 'lucide-react';
+import { LogOut, User, Mail, Globe, Palette, Camera, HardDrive, ShieldCheck, Bell, LayoutGrid, UploadCloud, ChevronRight, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { notifySystem, requestNotificationPermission } from '../lib/notify';
@@ -24,7 +22,7 @@ import { notifySystem, requestNotificationPermission } from '../lib/notify';
 const profileSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
   email: z.string().email('Please enter a valid email address'),
-  username: z.string().min(3, 'Username must be at least 3 characters'),
+  username: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._]{2,29}$/, 'Username must be 3-30 characters: letters, numbers, dots or underscores'),
   timezone: z.string(),
   language: z.string(),
 });
@@ -45,7 +43,7 @@ const selectCls = 'w-full h-11 rounded-xl bg-background/60 border border-border/
 
 export function Profile() {
   const { user, logout, setUser } = useAuthStore();
-  const { theme, setTheme, uiStyle, setUiStyle } = useThemeStore();
+  const { theme, setTheme } = useThemeStore();
   const { drives, fetchDrives } = useDriveStore();
   const prefs = usePrefsStore();
   const [isSaved, setIsSaved] = useState(false);
@@ -54,6 +52,7 @@ export function Profile() {
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
   const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [aiStatus,setAiStatus]=useState<any>(null);
+  const [usernameStatus,setUsernameStatus]=useState<{state:'idle'|'checking'|'available'|'taken';message?:string}>({state:'idle'});
   useEffect(()=>{fetch('/api/drives/ai/status',{credentials:'include'}).then(r=>r.json()).then(setAiStatus).catch(()=>setAiStatus({configured:false}));},[]);
   const [pwBusy, setPwBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -65,31 +64,55 @@ export function Profile() {
   const totalCap = drives.reduce((a, d) => a + (d.total_space || 0), 0);
   const pct = totalCap ? Math.min(100, (totalUsed / totalCap) * 100) : 0;
 
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<ProfileForm>({
+  const { register, handleSubmit, setError, watch, formState: { errors, isSubmitting } } = useForm<ProfileForm>({
     resolver: zodResolver(profileSchema),
     defaultValues: {
       name: user?.name || '',
       email: user?.email || '',
-      username: user?.username || user?.name?.toLowerCase().replace(/\s/g, '') || '',
+      username: user?.username || user?.name?.toLowerCase().replace(/[^a-z0-9._]/g, '') || '',
       timezone: prefs.timezone || 'Asia/Kolkata',
       language: prefs.language || 'English (India)',
     }
   });
 
+  const watchedUsername = watch('username');
+  useEffect(() => {
+    const clean = String(watchedUsername || '').trim().replace(/^@+/, '');
+    if (!clean || clean.toLowerCase() === String(user?.username || '').toLowerCase()) { setUsernameStatus({ state: 'idle' }); return; }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._]{2,29}$/.test(clean)) { setUsernameStatus({ state: 'idle' }); return; }
+    setUsernameStatus({ state: 'checking' });
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/auth/username-available?username=${encodeURIComponent(clean)}`, { credentials: 'include' });
+        const d = await r.json().catch(() => ({}));
+        setUsernameStatus(d.available ? { state: 'available', message: `@${clean} is available` } : { state: 'taken', message: d.error || 'Username is already taken. Please choose another username.' });
+      } catch { setUsernameStatus({ state: 'idle' }); }
+    }, 450);
+    return () => clearTimeout(t);
+  }, [watchedUsername, user?.username]);
+
   const onSubmit = async (data: ProfileForm) => {
+    if (usernameStatus.state === 'taken') { setError('username', { type: 'server', message: usernameStatus.message || 'Username is already taken. Please choose another username.' }); return; }
     try {
       const response = await fetch('/api/auth/profile', {
         method: 'PATCH', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: data.name, username: data.username, timezone: data.timezone, language: data.language })
       });
-      if (!response.ok) throw new Error('Failed to update profile');
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (result.field === 'username' || result.code === 'USERNAME_TAKEN') {
+          setError('username', { type: 'server', message: result.error || 'Username is already taken. Please choose another username.' });
+          setUsernameStatus({ state: 'taken', message: result.error || 'Username is already taken. Please choose another username.' });
+        }
+        throw new Error(result.error || 'Failed to update profile');
+      }
       prefs.setPrefs({ timezone: data.timezone, language: data.language });
       if (user) setUser({ ...user, name: data.name, username: data.username, timezone: data.timezone, language: data.language });
       setIsSaved(true);
       setTimeout(() => setIsSaved(false), 3000);
-    } catch {
-      toast('Failed to update profile', 'error');
+    } catch (e: any) {
+      toast(e?.message || 'Failed to update profile', 'error');
     }
   };
 
@@ -144,37 +167,6 @@ export function Profile() {
     toast('Notifications are on. You will see live progress and completion notifications for uploads and downloads.', 'success');
     setTimeout(() => void notifySystem('MyCloudHub', 'Notifications are on.'), 50);
   };
-
-  // Viewers get a read-only account page: no settings, backup or drive controls.
-  if (user?.role === 'viewer') {
-    return (
-      <div className="max-w-2xl mx-auto space-y-6 pb-8">
-        <BackButton />
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Your account</h1>
-          <p className="text-muted-foreground text-sm mt-1 font-medium">Read-only viewer access.</p>
-        </div>
-        <div className="glass rounded-3xl p-6 sm:p-8 shadow-sm text-center">
-          <Avatar src={user?.avatar || `https://api.dicebear.com/7.x/notionists/svg?seed=${user?.name}&backgroundColor=transparent`}
-            fallback={user?.name?.charAt(0) || 'U'} size="lg" className="w-24 h-24 mx-auto ring-4 ring-muted shadow-sm" />
-          <h3 className="font-bold text-foreground text-lg tracking-tight mt-4">{user?.name}</h3>
-          <p className="text-sm font-medium text-muted-foreground break-all">{user?.email}</p>
-          <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 px-4 py-1.5 text-xs font-bold">
-            <Eye className="w-3.5 h-3.5" /> Viewer · read-only
-          </p>
-          <p className="text-sm text-muted-foreground font-medium mt-4">
-            You can view photos and videos{user?.viewerOf?.length ? ` shared by ${user.viewerOf.map(o => o.name || o.email).join(', ')}` : ''}.
-            Upload, delete, backup, share, download and settings are not available with viewer access.
-          </p>
-          <div className="mt-8 pt-6 border-t border-border/60">
-            <Button variant="danger" className="w-full gap-2 rounded-xl" onClick={logout}>
-              <LogOut className="w-4 h-4" /> Sign Out
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-8">
@@ -257,6 +249,9 @@ export function Profile() {
                   <label className="block text-sm font-medium text-foreground mb-1.5">Username</label>
                   <Input {...register('username')} icon={<span className="text-muted-foreground font-medium text-sm">@</span>} className={errors.username ? 'border-red-500' : ''} />
                   {errors.username && <p className="mt-1.5 text-xs font-medium text-red-500">{errors.username.message}</p>}
+                  {!errors.username && usernameStatus.state === 'checking' && <p className="mt-1.5 text-xs text-muted-foreground">Checking availability…</p>}
+                  {!errors.username && usernameStatus.state === 'available' && <p className="mt-1.5 text-xs font-medium text-emerald-600">{usernameStatus.message}</p>}
+                  {!errors.username && usernameStatus.state === 'taken' && <p className="mt-1.5 text-xs font-medium text-red-500">{usernameStatus.message}</p>}
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-sm font-medium text-foreground mb-1.5">Email Address</label>
@@ -334,8 +329,6 @@ export function Profile() {
             </div>
           </div>
 
-          <ViewerAccessCard />
-
           <div id="auto-backup" className="scroll-mt-24"><AutoBackupCard /></div>
 
           {/* Security */}
@@ -358,39 +351,6 @@ export function Profile() {
             <h3 className="font-bold text-foreground mb-6 flex items-center gap-2 text-lg tracking-tight">
               <Palette className="w-5 h-5 text-purple-500" /> Appearance
             </h3>
-            <p className="text-sm font-semibold text-foreground mb-1">UI style</p>
-            <p className="text-xs text-muted-foreground mb-3">Try both looks and keep the one you like. Classic is the original design.</p>
-            <div className="grid grid-cols-2 gap-4 mb-6">
-              {([
-                { id: 'classic', label: 'Classic', sub: 'Original design',
-                  preview: 'linear-gradient(160deg,#dbe4ff 0%,#c7d2fe 55%,#ddd6fe 100%)',
-                  card: 'rgba(255,255,255,.72)', pill: 'linear-gradient(90deg,#2563eb,#7c3aed)' },
-                { id: 'soft', label: 'Soft Glass', sub: 'Pastel glass design',
-                  preview: 'linear-gradient(160deg,#fdfcff 0%,#e8f0ff 45%,#fceaff 100%)',
-                  card: 'rgba(255,255,255,.55)', pill: 'linear-gradient(90deg,#3d5bff,#2b3fe0)' },
-              ] as const).map((u) => (
-                <button key={u.id} onClick={() => setUiStyle(u.id)} aria-pressed={uiStyle === u.id}
-                  className={`p-3 rounded-3xl text-left transition-all border-2 ${
-                    uiStyle === u.id ? 'border-blue-500 ring-2 ring-blue-500/25'
-                    : 'border-border/50 hover:border-border'}`}>
-                  <span className="block h-24 rounded-2xl p-2.5 overflow-hidden" style={{ background: u.preview }}>
-                    <span className="block h-3 w-1/2 rounded-full bg-[#141a33]/70 mb-2" />
-                    <span className="flex gap-2 mb-2">
-                      <span className="block h-9 flex-1 rounded-xl border border-white/80 shadow-sm" style={{ background: u.card }} />
-                      <span className="block h-9 flex-1 rounded-xl border border-white/80 shadow-sm" style={{ background: u.card }} />
-                    </span>
-                    <span className="block h-5 w-2/3 rounded-full shadow" style={{ background: u.pill }} />
-                  </span>
-                  <span className="mt-2.5 flex items-center justify-between px-1">
-                    <span>
-                      <span className="block text-sm font-bold text-foreground">{u.label}</span>
-                      <span className="block text-[11px] text-muted-foreground">{u.sub}</span>
-                    </span>
-                    {uiStyle === u.id && <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">Active</span>}
-                  </span>
-                </button>
-              ))}
-            </div>
             <p className="text-sm font-semibold text-foreground mb-3">Colour mode</p>
             <div className="grid grid-cols-3 gap-4">
               {(['light', 'dark', 'system'] as const).map((t) => (

@@ -25,7 +25,7 @@ interface DriveState {
 
 const cachedDrives = (): Drive[] => { try { return JSON.parse(localStorage.getItem('mch-drives-cache') || '[]'); } catch { return []; } };
 
-export const useDriveStore = create<DriveState>((set, get) => ({
+export const useDriveStore = create<DriveState>((set) => ({
   drives: cachedDrives(),
   isLoading: cachedDrives().length === 0,
   error: null,

@@ -3,18 +3,15 @@ import { usePrefsStore } from '../store/prefsStore';
 import { useNavigate } from 'react-router-dom';
 import { useDriveStore } from '../store/driveStore';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Folder, File as FileIcon, ImageIcon, Video, Music, Archive, FileText, ArrowUpDown, MoreVertical, HardDrive, Trash2, Clock, Star, Users, LayoutGrid, List as ListIcon } from 'lucide-react';
+import { File as FileIcon, MoreVertical, Trash2, Clock, Star, Users, LayoutGrid, List as ListIcon } from 'lucide-react';
 import { Button } from '../components/ui/Button';
-import { Avatar } from '../components/ui/Avatar';
-import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl, directThumbUrl } from '../lib/fileUtils';
+import { formatSize, formatDate, getFileIcon, isFolder, directThumbUrl } from '../lib/fileUtils';
 import { FileActionModal } from '../components/dashboard/FileActionModal';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
 import { BackButton } from '../components/ui/BackButton';
 import { FileListItem } from '../components/dashboard/FileListItem';
-import { AnimatePresence, motion } from 'motion/react';
-import { FileFilterBar } from '../components/dashboard/FileFilterBar';
 import { applyFileFilters, defaultFilters, FileFilterState } from '../lib/fileFilters';
-import { X as CloseIcon } from 'lucide-react';
+import { FileFilterBar } from '../components/dashboard/FileFilterBar';
 import { toast, confirmDialog } from '../store/toastStore';
 
 interface CrossDriveViewProps {

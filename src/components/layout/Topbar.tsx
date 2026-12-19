@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { Menu, Search, Moon, Sun, Bell } from 'lucide-react';
 import { useThemeStore } from '../../store/themeStore';
 import { useAuthStore } from '../../store/authStore';
-import { Input } from '../ui/Input';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Link } from 'react-router-dom';

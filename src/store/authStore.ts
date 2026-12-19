@@ -28,8 +28,6 @@ export interface User {
   timezone?: string;
   language?: string;
   preferences?: any;
-  role?: 'owner' | 'viewer';
-  viewerOf?: { name: string; email: string }[];
 }
 
 interface AuthState {
@@ -42,8 +40,6 @@ interface AuthState {
   logout: () => Promise<void>;
 }
 
-/** True when the signed-in account has the read-only viewer role. */
-export const useIsViewer = () => useAuthStore(s => s.user?.role === 'viewer');
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,

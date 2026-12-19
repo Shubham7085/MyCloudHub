@@ -7,7 +7,6 @@ import { useEffect, useRef, useState, useCallback, type TouchEvent as ReactTouch
 import { Button } from '../ui/Button';
 import { needsThumbPreview, driveThumbUrl, directThumbUrl, formatSize, formatDate } from '../../lib/fileUtils';
 import { useDriveStore } from '../../store/driveStore';
-import { useIsViewer } from '../../store/authStore';
 
 export interface PreviewableFile {
   id: string; name: string; mimeType?: string; size?: string;
@@ -121,7 +120,6 @@ function TextDocViewer({ file, src }: { file: PreviewableFile; src: string }) {
 }
 
 export function FilePreviewModal({ file, files, onClose }: Props) {
-  const viewer = useIsViewer();
   const [removed, setRemoved] = useState<Record<string,boolean>>({});
   const rawList = files && files.length ? files : (file ? [file] : []);
   const list = rawList.filter(f => !removed[`${f.driveId}-${f.id}`]);
@@ -220,7 +218,6 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   const isTextDoc = mime.startsWith('text/') || ['application/json','application/xml','application/javascript'].includes(mime) || ['txt','md','csv','log','json','xml','html','htm'].includes(ext);
   const isOfficeDoc = /officedocument|msword|ms-excel|ms-powerpoint|opendocument|google-apps\.(document|spreadsheet|presentation)/.test(mime)
     || ['doc','docx','xls','xlsx','ppt','pptx','odt','ods','odp','rtf'].includes(ext);
-  const isDoc = isPdf || isTextDoc || isOfficeDoc;
   const audioIndexes = list.map((f, i) => (f.mimeType?.includes('audio') || ['mp3','m4a','aac','wav','ogg','opus','flac','amr'].includes((f.name.split('.').pop() || '').toLowerCase())) ? i : -1).filter(i => i >= 0);
   const prevAudio = [...audioIndexes].reverse().find(i => i < index);
   const nextAudio = audioIndexes.find(i => i > index);
@@ -338,13 +335,13 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
                 <ImageIcon className="w-4 h-4" /> HD
               </Button>
             )}
-            {current.driveId && !viewer && (
+            {current.driveId && (
               <Button variant="ghost" size="icon" className="text-white hover:bg-white/20 w-10 h-10 rounded-full" aria-label="Download"
                 onClick={() => void downloadWithNotification(`/api/drives/${current.driveId}/files/${current.id}/download${current.vaultToken ? `?vt=${encodeURIComponent(current.vaultToken)}` : ''}`, current.name, Number(current.size) || undefined)}>
                 <Download className="w-5 h-5" />
               </Button>
             )}
-            {current.webViewLink && !viewer && (
+            {current.webViewLink && (
               <Button variant="ghost" className="text-white hover:bg-white/20 gap-2 hidden sm:flex" onClick={() => window.open(current.webViewLink, '_blank')}>
                 <ExternalLink className="w-4 h-4" /> Open in Drive
               </Button>
@@ -379,7 +376,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
                 <div className="flex flex-wrap justify-center gap-2 px-4">
                   <button type="button" onClick={() => setVideoMode(m => ({ ...m, [current.id]: 'compat' }))}
                     className="rounded-full px-4 py-2 text-sm font-bold text-white bg-white/15 hover:bg-white/25 active:scale-95 transition">Back to compatible player</button>
-                  {current.webViewLink && !viewer && <button type="button" onClick={() => window.open(current.webViewLink, '_blank')}
+                  {current.webViewLink && <button type="button" onClick={() => window.open(current.webViewLink, '_blank')}
                     className="rounded-full px-4 py-2 text-sm font-bold text-white bg-gradient-to-r from-blue-600 to-violet-600 active:scale-95 transition">Open in Google Drive</button>}
                 </div>
                 <p className="text-white/60 text-[11px] px-6 text-center">If Drive says “Unable to load”, this Google account may not be signed in in this browser — use Open in Google Drive or Download.</p>
@@ -425,7 +422,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
             <div key={current.id} className="flex flex-col items-center gap-3" onClick={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} onTouchEnd={e => e.stopPropagation()}>
               <iframe src={drivePreviewUrl} title={current.name} allow="fullscreen" allowFullScreen className="w-[94vw] max-w-3xl h-[72vh] rounded-2xl bg-white shadow-2xl border-0" />
               <div className="flex flex-wrap justify-center gap-2 px-4">
-                {current.webViewLink && !viewer && <button type="button" onClick={() => window.open(current.webViewLink, '_blank')}
+                {current.webViewLink && <button type="button" onClick={() => window.open(current.webViewLink, '_blank')}
                   className="rounded-full px-4 py-2 text-sm font-bold text-white bg-gradient-to-r from-blue-600 to-violet-600 active:scale-95 transition">Open in Google Drive</button>}
               </div>
               <p className="text-white/60 text-[11px] px-6 text-center">Word/Excel/PowerPoint preview uses Google Drive. If it stays blank, that Google account may not be signed in here — use Open in Google Drive or Download.</p>
@@ -450,7 +447,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
           <p className="text-sm opacity-75 mt-0.5">{formatSize(current.size)}{current.modifiedTime ? ` · ${formatDate(current.modifiedTime)}` : ''}</p>
           {(() => { const ai = current.aiCaption ? { caption: current.aiCaption, tags: current.aiTags || [] } : aiIndex[`${current.driveId}-${current.id}`];
             return ai?.caption ? <p className="text-sm text-violet-200 mt-1.5 max-w-xl mx-auto line-clamp-2">✨ {ai.caption}{ai.tags?.length ? <span className="block text-[11px] opacity-75 mt-0.5">{ai.tags.slice(0,6).join(' · ')}</span> : null}</p> : null; })()}
-          {current.driveId && !viewer && (
+          {current.driveId && (
             <div className="mt-3 flex items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()} onTouchEnd={(e) => e.stopPropagation()}>
               {[
                 { label: busy === 'share' ? 'Sharing…' : 'Share', icon: <Share2 className="w-5 h-5" />, fn: doShare, cls: '' },

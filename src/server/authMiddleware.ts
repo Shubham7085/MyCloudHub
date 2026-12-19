@@ -2,11 +2,9 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { db } from './db.js';
 import { JWT_SECRET } from './security.js';
-import { getAccess, Access } from './roles.js';
 
 export interface AuthRequest extends Request {
   user?: { id: string; email?: string; name?: string };
-  access?: Access;
 }
 
 export async function verifySession(req: Request): Promise<{ id: string; user: any } | null> {
@@ -25,7 +23,6 @@ export async function verifySession(req: Request): Promise<{ id: string; user: a
 export const authenticateToken = async (req: AuthRequest, _res: Response, next: NextFunction) => {
   const s = await verifySession(req);
   req.user = s ? { id: s.id, email: s.user.email, name: s.user.name } : undefined;
-  req.access = s ? await getAccess(s.id, s.user.email) : undefined;
   next();
 };
 
@@ -33,6 +30,5 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
   const s = await verifySession(req);
   if (!s) return res.status(401).json({ error: 'Unauthorized' });
   req.user = { id: s.id, email: s.user.email, name: s.user.name };
-  req.access = await getAccess(s.id, s.user.email);
   next();
 };

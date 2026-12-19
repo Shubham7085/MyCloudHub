@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Outlet, useNavigate, NavLink, useLocation } from 'react-router-dom';
+import { Outlet, useNavigate, NavLink } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { motion, AnimatePresence } from 'motion/react';
-import { Plus, Home, Folder, BarChart3, User, CloudUpload, Image as ImageIcon, Video } from 'lucide-react';
-import { useIsViewer } from '../../store/authStore';
+import { Plus, Home, Folder, BarChart3, User, CloudUpload } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { useDriveStore } from '../../store/driveStore';
 import { useUploadStore } from '../../store/uploadStore';
@@ -14,9 +13,7 @@ import { Toasts } from '../ui/Toasts';
 export function MainLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { drives, fetchDrives } = useDriveStore();
-  const viewer = useIsViewer();
   const navigate = useNavigate();
-  const location = useLocation();
   const fabFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -68,32 +65,26 @@ export function MainLayout() {
         {/* Mobile bottom navigation — mockup layout, center + uploads */}
         <input ref={fabFileInputRef} type="file" multiple className="hidden" onChange={handleFabFilesSelected} />
         <nav className="md:hidden fixed bottom-3 inset-x-3 z-30 glass-strong rounded-[2rem] pb-[env(safe-area-inset-bottom)]">
-          <div className={`grid ${viewer ? 'grid-cols-4' : 'grid-cols-5'} items-end px-2 pt-2 pb-1.5`}>
-            {(viewer ? [
-              { icon: Home, label: 'Home', path: '/' },
-              { icon: ImageIcon, label: 'Photos', path: '/category/images' },
-            ] : [
+          <div className="grid grid-cols-5 items-end px-2 pt-2 pb-1.5">
+            {[
               { icon: Home, label: 'Home', path: '/' },
               { icon: Folder, label: 'Files', path: '/files' },
-            ]).map(item => (
+            ].map(item => (
               <NavLink key={item.path} to={item.path} className={({ isActive }) => `flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${isActive ? 'text-blue-600' : 'text-muted-foreground'}`}>
                 <item.icon className="w-6 h-6" />{item.label}
               </NavLink>
             ))}
-            {!viewer && (<div className="flex flex-col items-center">
+            <div className="flex flex-col items-center">
               <button onClick={handleFabClick} aria-label={drives.length === 0 ? 'Connect a drive' : 'Upload files'}
                 className="-mt-9 h-14 w-14 rounded-full bg-gradient-to-br from-blue-500 via-indigo-600 to-violet-600 text-white shadow-xl shadow-indigo-500/50 ring-1 ring-white/50 flex items-center justify-center active:scale-90 transition-transform border-4 border-white/70 dark:border-white/20">
                 <Plus className="w-7 h-7" />
               </button>
               <span className="text-[11px] font-semibold text-muted-foreground mt-0.5">Upload</span>
-            </div>)}
-            {(viewer ? [
-              { icon: Video, label: 'Videos', path: '/category/videos' },
-              { icon: User, label: 'Profile', path: '/profile' },
-            ] : [
+            </div>
+            {[
               { icon: BarChart3, label: 'Analytics', path: '/analytics' },
               { icon: User, label: 'Profile', path: '/profile' },
-            ]).map(item => (
+            ].map(item => (
               <NavLink key={item.path} to={item.path} className={({ isActive }) => `flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${isActive ? 'text-blue-600' : 'text-muted-foreground'}`}>
                 <item.icon className="w-6 h-6" />{item.label}
               </NavLink>
@@ -101,11 +92,11 @@ export function MainLayout() {
           </div>
         </nav>
         {/* Desktop upload pill */}
-        {!viewer && (<div className="hidden md:block fixed bottom-6 right-6 z-20">
+        <div className="hidden md:block fixed bottom-6 right-6 z-20">
           <Button onClick={handleFabClick} className="h-12 rounded-full px-5 shadow-xl shadow-indigo-500/30 bg-gradient-to-r from-blue-600 to-violet-600 hover:opacity-95 text-white border-0 gap-2">
             <CloudUpload className="w-5 h-5" /> Upload
           </Button>
-        </div>)}
+        </div>
       </div>
     </div>
   );

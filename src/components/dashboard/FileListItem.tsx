@@ -1,6 +1,6 @@
 import { MoreVertical, Folder, Check } from 'lucide-react';
 import { useRef } from 'react';
-import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl, directThumbUrl } from '../../lib/fileUtils';
+import { formatSize, formatDate, getFileIcon, isFolder, directThumbUrl } from '../../lib/fileUtils';
 
 export function FileListItem({ file, driveId, onClick, onActions, selected, selectMode, onLongPress }: {
   file: any; driveId?: string; onClick: () => void; onActions: () => void;

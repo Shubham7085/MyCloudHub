@@ -3,8 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Search, File, Folder, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { FilePreviewModal, PreviewableFile } from './FilePreviewModal';
-import { driveThumbUrl, directThumbUrl, isFolder } from '../../lib/fileUtils';
-import { Input } from '../ui/Input';
+import { directThumbUrl, isFolder } from '../../lib/fileUtils';
 import { Button } from '../ui/Button';
 
 interface GlobalSearchProps {

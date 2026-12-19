@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { toast, confirmDialog } from '../store/toastStore';
-import { useParams, useNavigate, Navigate } from 'react-router-dom';
-import { useIsViewer } from '../store/authStore';
+import { useParams, useNavigate } from 'react-router-dom';
 import { Image as ImageIcon, Video, FileText, Music, FileUp, Copy, Trash2, HardDrive, Inbox, Sparkles, MoreVertical } from 'lucide-react';
 import { FileFilterBar } from '../components/dashboard/FileFilterBar';
 import { applyFileFilters, defaultFilters, FileFilterState } from '../lib/fileFilters';
@@ -41,7 +40,6 @@ export function CategoryView() {
   const [analyzingId, setAnalyzingId] = useState<string | null>(null);
   const [aiInfo, setAiInfo] = useState<Record<string, string>>({});
   const aiEnabled = usePrefsStore(s => s.aiEnabled);
-  const viewer = useIsViewer();
   const [visible, setVisible] = useState(60);
   const [similar, setSimilar] = useState<{ tag: string; files: SmartFile[] }[]>([]);
   useEffect(() => { setVisible(60); }, [category, filters]);
@@ -128,13 +126,13 @@ export function CategoryView() {
         </p>
       </div>
       <span className="text-sm font-semibold text-muted-foreground shrink-0">{formatSize(file.size)}</span>
-      {!viewer && aiEnabled && file.mimeType.includes('image') && (
+      {aiEnabled && file.mimeType.includes('image') && (
         <Button variant="ghost" size="sm" className="text-violet-600 h-9 px-2.5 shrink-0" disabled={analyzingId === file.id}
           onClick={(e) => { e.stopPropagation(); handleAnalyze(file); }}>
           <Sparkles className="w-4 h-4 mr-1" />{analyzingId === file.id ? '…' : 'AI'}
         </Button>
       )}
-      {showDelete && !viewer && (
+      {showDelete && (
         <Button
           variant="ghost" size="sm"
           className="text-destructive h-9 px-2.5 shrink-0"
@@ -153,8 +151,6 @@ export function CategoryView() {
     </div>
   );
 
-  if (viewer && !['images', 'videos'].includes(category)) return <Navigate to="/category/images" replace />;
-
   return (
     <div className="w-full min-w-0 max-w-7xl mx-auto px-0 py-1 md:p-2 lg:p-4 space-y-5 pb-24">
       <div className="flex items-center gap-3.5">
@@ -170,7 +166,7 @@ export function CategoryView() {
         </div>
       </div>
 
-      {category === 'images' && aiEnabled && !viewer && <BulkAiAnalyze onTagged={(f, caption, tags) => setAiInfo(p => ({ ...p, [f.id]: caption + (tags.length ? ' • ' + tags.join(', ') : '') }))} />}
+      {category === 'images' && aiEnabled && <BulkAiAnalyze onTagged={(f, caption, tags) => setAiInfo(p => ({ ...p, [f.id]: caption + (tags.length ? ' • ' + tags.join(', ') : '') }))} />}
       <FileFilterBar value={filters} onChange={setFilters} drives={driveOptions} />
       {loading ? (
         <div className="glass rounded-[1.75rem] p-4 space-y-3">

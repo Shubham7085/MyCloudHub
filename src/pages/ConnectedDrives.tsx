@@ -5,12 +5,13 @@ import { useDriveStore } from '../store/driveStore';
 import { Button } from '../components/ui/Button';
 import { HardDrive, Trash2, Plus, ExternalLink, RefreshCw } from 'lucide-react';
 import { BackButton } from '../components/ui/BackButton';
+import { startDriveConnect, startDriveConnectRedirect } from '../lib/driveConnect';
 
 export function ConnectedDrives() {
   const { drives, isLoading, error, fetchDrives, disconnectDrive } = useDriveStore();
   const [isSyncing, setIsSyncing] = useState<Record<string, boolean>>({});
   const [searchParams, setSearchParams] = useSearchParams();
-  const [oauthNotice, setOauthNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [oauthNotice, setOauthNotice] = useState<{ type: 'success' | 'error'; message: string; canUseRedirect?: boolean; driveId?: string } | null>(null);
 
   useEffect(() => {
     fetchDrives();
@@ -29,10 +30,12 @@ export function ConnectedDrives() {
     }
   }, [searchParams, setSearchParams, fetchDrives]);
 
-  const handleConnect = () => {
-    // Full-page redirect (not a popup) — popups get blocked/broken on mobile
-    // browsers, so the whole tab navigates to Google and back.
-    window.location.href = '/api/drives/google/connect';
+  const handleConnect = (driveId?: string) => {
+    setOauthNotice(null);
+    startDriveConnect(driveId, {
+      onSuccess: () => { setOauthNotice({ type: 'success', message: 'Google Drive connected successfully.' }); fetchDrives(); },
+      onError: (message, opts) => setOauthNotice({ type: 'error', message, canUseRedirect: opts.canUseRedirect, driveId }),
+    });
   };
 
   const handleSync = async (driveId: string) => {
@@ -76,7 +79,7 @@ export function ConnectedDrives() {
             Manage your connected cloud storage accounts.
           </p>
         </div>
-        <Button onClick={handleConnect} className="gap-2 shrink-0">
+        <Button onClick={() => handleConnect()} className="gap-2 shrink-0">
           <Plus className="w-4 h-4" /> Connect Drive
         </Button>
       </div>
@@ -89,7 +92,12 @@ export function ConnectedDrives() {
               : 'bg-red-50 text-red-600 border-red-100'
           }`}
         >
-          {oauthNotice.message}
+          <p>{oauthNotice.message}</p>
+          {oauthNotice.type === 'error' && oauthNotice.canUseRedirect && (
+            <Button size="sm" variant="secondary" className="mt-3" onClick={() => startDriveConnectRedirect(oauthNotice.driveId)}>
+              Try full-page sign-in instead
+            </Button>
+          )}
         </div>
       )}
 
@@ -108,7 +116,7 @@ export function ConnectedDrives() {
           <p className="text-muted-foreground mb-6 max-w-sm mx-auto font-medium">
             Connect your cloud storage accounts to start managing all your files in one place.
           </p>
-          <Button onClick={handleConnect} className="gap-2">
+          <Button onClick={() => handleConnect()} className="gap-2">
             <Plus className="w-4 h-4" /> Connect your first drive
           </Button>
         </div>
@@ -181,7 +189,7 @@ export function ConnectedDrives() {
                       Sync
                     </Button>
                     {drive.status === 'error' && (
-                      <Button size="sm" className="text-xs h-8" onClick={() => { window.location.href = `/api/drives/google/connect?driveId=${drive.id}`; }}>
+                      <Button size="sm" className="text-xs h-8" onClick={() => handleConnect(drive.id)}>
                         Reconnect
                       </Button>
                     )}

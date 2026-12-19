@@ -1,10 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
-import { toast, confirmDialog } from '../store/toastStore';
 import { BackButton } from '../components/ui/BackButton';
-import { fetchAllDriveFiles, findDuplicateGroups, trashFile, DuplicateGroup, SmartFile } from '../lib/smartFiles';
+import { fetchAllDriveFiles, findDuplicateGroups, DuplicateGroup } from '../lib/smartFiles';
 import { useDriveStore } from '../store/driveStore';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/Card';
-import { File, Search, Trash2, ArrowRight, ShieldAlert } from 'lucide-react';
+import { Search, ShieldAlert } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { DuplicateGroups } from '../components/dashboard/DuplicateGroups';
 
@@ -17,7 +16,6 @@ export function Analytics() {
   const [duplicates, setDuplicates] = useState<DuplicateGroup[]>([]);
   const [loading, setLoading] = useState(false);
   const [scanned, setScanned] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Same shared logic + dataset as the Dashboard Duplicates tile.
   // (The old /api/drives/analytics/duplicates endpoint was a stub
@@ -38,19 +36,6 @@ export function Analytics() {
 
   useEffect(() => { scanForDuplicates(); }, [scanForDuplicates]);
 
-  const handleDelete = async (file: SmartFile) => {
-    if (!(await confirmDialog(`Move "${file.name}" to trash?`, 'You can restore it from Trash within 30 days.', 'Move to trash'))) return;
-    setDeletingId(`${file.driveId}-${file.id}`);
-    try {
-      if (await trashFile(file)) {
-        setDuplicates(prev => prev
-          .map(g => ({ ...g, files: g.files.filter(f => !(f.id === file.id && f.driveId === file.driveId)) }))
-          .filter(g => g.files.length > 1)
-          .map(g => ({ ...g, wasted: g.size * (g.files.length - 1) })));
-      } else toast('Could not delete. Please try again.', 'error');
-    } catch { toast('Could not delete. Please try again.', 'error'); }
-    finally { setDeletingId(null); }
-  };
 
   const totalSpace = drives.reduce((acc, d) => acc + (d.total_space || 0), 0);
   const usedSpace = drives.reduce((acc, d) => acc + (d.used_space || 0), 0);

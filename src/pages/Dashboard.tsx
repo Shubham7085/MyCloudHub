@@ -1,18 +1,19 @@
 import { useMemo, useRef, useState, useEffect, useCallback } from 'react';
+import { startDriveConnect } from '../lib/driveConnect';
 import { toast, promptDialog } from '../store/toastStore';
 import { RecentFileItem } from '../components/dashboard/RecentFileItem';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
 import { FileActionModal } from '../components/dashboard/FileActionModal';
 import { Button } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
-import { Upload, Plus, FolderPlus, ArrowUpRight, Inbox, Folder, DownloadCloud, Image as ImageIcon, Video, FileText, Music, FileUp, Copy, Cloud, ChevronRight } from 'lucide-react';
+import { Upload, Plus, FolderPlus, ArrowUpRight, Inbox, Folder, DownloadCloud, Image as ImageIcon, Video, FileText, Music, FileUp, Copy, ChevronRight } from 'lucide-react';
 import { Tabs } from '../components/ui/Tabs';
 import { motion } from 'motion/react';
-import { useAuthStore, useIsViewer } from '../store/authStore';
+import { useAuthStore } from '../store/authStore';
 import { useDriveStore } from '../store/driveStore';
 import { useUploadStore } from '../store/uploadStore';
 import { useNavigate } from 'react-router-dom';
-import { getStorageCategory, getRecentFileType, isFolder, formatSize, StorageCategory, driveThumbUrl, directThumbUrl } from '../lib/fileUtils';
+import { getStorageCategory, getRecentFileType, isFolder, formatSize, StorageCategory, directThumbUrl } from '../lib/fileUtils';
 import { filterByCategory, findDuplicateGroups, SmartCategoryKey } from '../lib/smartFiles';
 import { getBackupSettings } from '../lib/autoBackup';
 import { Camera } from 'lucide-react';
@@ -29,7 +30,6 @@ interface RootFolder { id: string; name: string; driveId: string; driveName: str
 export function Dashboard() {
   const [activeTab, setActiveTab] = useState('all');
   const { user } = useAuthStore();
-  const viewer = useIsViewer();
   const { drives, fetchDrives, isLoading: drivesLoading } = useDriveStore();
   const { tasks } = useUploadStore();
   const firstName = user?.name?.split(' ')[0] || 'User';
@@ -79,7 +79,10 @@ export function Dashboard() {
 
   const handleConnectDrive = () => {
     if (drives.length >= 20) { toast('Maximum of 20 accounts reached.', 'error'); return; }
-    window.location.href = '/api/drives/google/connect';
+    startDriveConnect(undefined, {
+      onSuccess: () => { toast('Google Drive connected successfully.', 'success'); fetchDrives(); },
+      onError: (message) => toast(message, 'error'),
+    });
   };
   const requireADrive = () => {
     if (drives.length === 0) { toast('Connect a drive first to do this.'); return null; }
@@ -170,11 +173,11 @@ export function Dashboard() {
       {/* Hero — Design 1: large ring top center */}
       <section className="relative">
         <div className="absolute -top-10 right-0 w-72 h-72 bg-gradient-to-br from-blue-300/40 to-violet-300/40 rounded-full blur-3xl pointer-events-none" />
-        <div className={`relative grid ${viewer ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_minmax(0,11.25rem)] sm:grid-cols-[minmax(0,1fr)_minmax(0,13.5rem)]'} items-start gap-2 sm:gap-3 w-full max-w-full`}>
+        <div className="relative grid grid-cols-[minmax(0,1fr)_minmax(0,11.25rem)] sm:grid-cols-[minmax(0,1fr)_minmax(0,13.5rem)] items-start gap-2 sm:gap-3 w-full max-w-full">
           <div className="min-w-0 max-w-full overflow-hidden">
             <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-sm text-muted-foreground font-medium">Welcome <span className="align-middle">👋</span></motion.p>
             <motion.h1 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="text-[22px] leading-tight sm:text-4xl font-extrabold tracking-tight text-foreground break-words">{firstName}</motion.h1>
-            <p className="text-[12px] sm:text-sm text-muted-foreground mt-1 font-medium">{viewer ? 'Read-only viewer — you can only view photos and videos.' : drives.length > 0 ? 'Your files are safe and synced.' : 'Connect a drive to get started.'}</p>
+            <p className="text-[12px] sm:text-sm text-muted-foreground mt-1 font-medium">{drives.length > 0 ? 'Your files are safe and synced.' : 'Connect a drive to get started.'}</p>
             {drives.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 <span className="glass rounded-full px-2 py-0.5 text-[10px] font-bold text-foreground/80 whitespace-nowrap">{totalFiles.toLocaleString('en-IN')} files</span>
@@ -183,7 +186,7 @@ export function Dashboard() {
               </div>
             )}
           </div>
-          {!viewer && (<button onClick={() => navigate('/analytics')} className="flex items-center gap-2 glass-strong rounded-[1.5rem] px-2.5 py-2.5 text-left w-full min-w-0 max-w-full overflow-hidden active:scale-[0.98] transition-transform" aria-label="Storage details">
+          <button onClick={() => navigate('/analytics')} className="flex items-center gap-2 glass-strong rounded-[1.5rem] px-2.5 py-2.5 text-left w-full min-w-0 max-w-full overflow-hidden active:scale-[0.98] transition-transform" aria-label="Storage details">
             <span className="relative w-10 h-10 sm:w-12 sm:h-12 shrink-0">
               <svg viewBox="0 0 200 200" className="w-full h-full -rotate-90"><defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#2563eb" /><stop offset="100%" stopColor="#7c3aed" /></linearGradient></defs><circle cx="100" cy="100" r={R} fill="none" strokeWidth="22" className="stroke-muted" /><circle cx="100" cy="100" r={R} fill="none" stroke="url(#ringGrad)" strokeWidth="22" strokeLinecap="round" strokeDasharray={CIRC} strokeDashoffset={CIRC - (CIRC * Math.max(usedPct, totalUsed > 0 ? 2 : 0)) / 100} /></svg>
               <span className="absolute inset-0 flex items-center justify-center text-[10px] font-extrabold text-foreground">{usedPct < 1 && usedPct > 0 ? usedPct.toFixed(2) : usedPct.toFixed(0)}%</span>
@@ -193,26 +196,26 @@ export function Dashboard() {
               <span className="block text-[10px] sm:text-[11px] text-blue-600 font-bold mt-0.5 whitespace-nowrap">{formatSize(Math.max(0, totalCapacity - totalUsed))} free · {drives.length} drives</span>
               <span className="mt-1 flex flex-wrap gap-x-1.5 gap-y-0.5 max-w-full">{breakdown.map(b => <span key={b.label} className="flex items-center gap-1 text-[9px] leading-tight text-muted-foreground font-medium"><span className={`w-1.5 h-1.5 shrink-0 rounded-full ${b.dot}`} />{formatSize(b.size)} {b.label}</span>)}</span>
             </span>
-          </button>)}
-          {!viewer && (<div className="flex flex-wrap gap-2.5 w-full col-span-2">
+          </button>
+          <div className="flex flex-wrap gap-2.5 w-full col-span-2">
             <Button onClick={handleUploadClick} className="gap-2 rounded-full px-5 h-11 shadow-lg shadow-indigo-500/25 bg-gradient-to-r from-blue-600 to-violet-600 hover:opacity-95 text-white border-0"><Upload className="w-4 h-4" /> Upload</Button>
             <Button variant="secondary" onClick={handleNewFolder} className="gap-2 rounded-full px-4 h-11 glass shadow-sm"><FolderPlus className="w-4 h-4 text-blue-600" /> New Folder</Button>
             <Button variant="outline" onClick={handleConnectDrive} className="gap-2 rounded-full px-4 h-11 glass shadow-sm"><Plus className="w-4 h-4" /> Connect Drive</Button>
             <Button variant="outline" onClick={() => navigate('/profile#auto-backup')} className="gap-2 rounded-full px-4 h-11 glass shadow-sm"><Camera className="w-4 h-4 text-blue-600" /> Auto Backup {backup.enabled ? '· On' : ''}</Button>
-          </div>)}
+          </div>
         </div>
 
       </section>
 
-      {/* Auto backup — quick access from home (owners only) */}
-      {!viewer && (<button onClick={() => navigate('/profile#auto-backup')} className="w-full glass rounded-[1.5rem] p-4 flex items-center gap-3.5 text-left active:scale-[0.99] transition-transform" aria-label="Auto photo backup settings">
+      {/* Auto backup — quick access from home */}
+      <button onClick={() => navigate('/profile#auto-backup')} className="w-full glass rounded-[1.5rem] p-4 flex items-center gap-3.5 text-left active:scale-[0.99] transition-transform" aria-label="Auto photo backup settings">
         <span className="w-11 h-11 shrink-0 rounded-2xl bg-gradient-to-br from-blue-600 to-violet-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/25"><Camera className="w-5 h-5" /></span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-extrabold text-foreground">Auto photo backup {backup.enabled ? <span className="text-emerald-600">· On</span> : <span className="text-muted-foreground">· Off</span>}</span>
           <span className="block text-[11px] text-muted-foreground font-medium mt-0.5 truncate">{backup.enabled ? `${backup.backedCount} backed up${backup.folderName ? ` from ${backup.folderName}` : ''} — runs while the app is open` : 'Back up new photos to Drive automatically while the app is open'}</span>
         </span>
         <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
-      </button>)}
+      </button>
 
       {/* Smart Categories */}
       <section>
@@ -221,7 +224,7 @@ export function Dashboard() {
           <button onClick={() => navigate('/files')} className="text-sm font-semibold text-blue-600 flex items-center gap-1">See all <ArrowUpRight className="w-3.5 h-3.5" /></button>
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
-          {(viewer ? categories.filter(c => ['images', 'videos'].includes(c.key)) : categories).map((c, i) => (
+          {categories.map((c, i) => (
             <motion.button key={c.key} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05, type: 'spring', stiffness: 300, damping: 26 }} onClick={c.onClick}
               className="relative text-left glass rounded-[1.4rem] p-3 sm:p-4 hover:-translate-y-0.5 active:scale-[0.97] transition-all group">
               <div className="flex items-center gap-2.5">
@@ -248,8 +251,8 @@ export function Dashboard() {
       {/* Connected Drives */}
       <section>
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-extrabold tracking-tight text-foreground">{viewer ? 'Shared with you' : 'Connected Drives'}</h2>
-          {!viewer && <button onClick={() => navigate('/drives')} className="text-sm font-semibold text-blue-600 flex items-center gap-1">Manage <ArrowUpRight className="w-3.5 h-3.5" /></button>}
+          <h2 className="text-xl font-extrabold tracking-tight text-foreground">Connected Drives</h2>
+          <button onClick={() => navigate('/drives')} className="text-sm font-semibold text-blue-600 flex items-center gap-1">Manage <ArrowUpRight className="w-3.5 h-3.5" /></button>
         </div>
         <div className="glass rounded-[1.75rem] divide-y divide-white/40 dark:divide-white/10 overflow-hidden">
           {drives.map(drive => {
@@ -268,7 +271,7 @@ export function Dashboard() {
               </button>
             );
           })}
-          {!viewer && drives.length < 5 && (
+          {drives.length < 5 && (
             <button onClick={handleConnectDrive} className="w-full flex items-center gap-3.5 px-4 sm:px-5 py-4 text-left hover:bg-muted/40 transition-colors">
               <span className="w-11 h-11 shrink-0 rounded-2xl border-2 border-dashed border-border flex items-center justify-center"><Plus className="w-5 h-5 text-indigo-600" /></span>
               <span><span className="block text-sm font-extrabold text-foreground">Connect Drive</span><span className="block text-[11px] text-muted-foreground">Add Google Drive, OneDrive, or Dropbox</span></span>
@@ -282,7 +285,7 @@ export function Dashboard() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <h2 className="text-xl font-extrabold tracking-tight text-foreground">Recent Files</h2>
           <div className="flex items-center gap-3">
-            {!viewer && <Tabs tabs={[{ id: 'all', label: 'All Files' }, { id: 'uploads', label: 'Uploads' }, { id: 'downloads', label: 'Downloads' }]} activeTab={activeTab} onChange={setActiveTab} />}
+            <Tabs tabs={[{ id: 'all', label: 'All Files' }, { id: 'uploads', label: 'Uploads' }, { id: 'downloads', label: 'Downloads' }]} activeTab={activeTab} onChange={setActiveTab} />
             <button onClick={() => navigate('/recent')} className="text-sm font-semibold text-blue-600 hidden sm:flex items-center gap-1 shrink-0">View all <ArrowUpRight className="w-3.5 h-3.5" /></button>
           </div>
         </div>
@@ -293,7 +296,7 @@ export function Dashboard() {
             <div className="p-10 flex flex-col items-center text-center gap-2"><Inbox className="w-6 h-6 text-muted-foreground" /><p className="text-sm text-muted-foreground">{drives.length === 0 ? 'Connect a drive to see recent files here.' : 'No files yet.'}</p></div>
           ) : (
             <div className="divide-y divide-border/50">
-              {recentFiles.filter(f => !viewer || f.mimeType.includes('image') || f.mimeType.includes('video')).slice(0, 8).map(file => (
+              {recentFiles.slice(0, 8).map(file => (
                 <RecentFileItem key={`${file.driveId}-${file.id}`} name={file.name} size={file.size ? parseInt(file.size, 10) : 0}
                   modifiedAt={new Date(file.modifiedTime)} type={getRecentFileType(file.mimeType)} driveName={file.driveName}
                   thumbnailUrl={directThumbUrl(file, 300)} onClick={() => handleRecentFileClick(file)} onActions={() => setActionFile(file)} />
@@ -321,7 +324,7 @@ export function Dashboard() {
           {foldersLoading ? (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{[0,1,2,3].map(i => <Skeleton key={i} className="h-[72px] rounded-3xl" />)}</div>
           ) : rootFolders.length === 0 ? (
-            <div className="p-6 text-center text-sm text-muted-foreground glass rounded-3xl border-dashed">{viewer ? 'No folders shared yet.' : 'No folders yet — create one with "New Folder" above.'}</div>
+            <div className="p-6 text-center text-sm text-muted-foreground glass rounded-3xl border-dashed">No folders yet — create one with "New Folder" above.</div>
           ) : (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {rootFolders.map(folder => (

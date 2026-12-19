@@ -37,6 +37,7 @@ const PrivacyPage = lazyPage(() => import('./pages/Legal').then(m => ({ default:
 const TermsPage = lazyPage(() => import('./pages/Legal').then(m => ({ default: m.TermsPage })));
 const AboutPage = lazyPage(() => import('./pages/Legal').then(m => ({ default: m.AboutPage })));
 const SharePage = lazyPage(() => import('./pages/SharePage').then(m => ({ default: m.SharePage })));
+const OAuthComplete = lazyPage(() => import('./pages/OAuthComplete').then(m => ({ default: m.OAuthComplete })));
 const Vault = lazyPage(() => import('./pages/Vault').then(m => ({ default: m.Vault })));
 import { ThemeProvider } from './components/ThemeProvider';
 import { UploadManager } from './components/dashboard/UploadManager';
@@ -47,18 +48,16 @@ import { Cloud } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 function AppContent() {
-  const { checkAuth, isLoading, user } = useAuthStore();
-  const viewer = user?.role === 'viewer';
+  const { checkAuth, isLoading } = useAuthStore();
   
   useEffect(() => {
     checkAuth();
   }, [checkAuth]);
 
   // Auto photo backup: periodic scan while the app is open.
-  // Auto backup uploads files — never run it for read-only viewers.
-  useEffect(() => { if (!viewer) return startAutoBackupRunner(); }, [viewer]);
+  useEffect(() => startAutoBackupRunner(), []);
 
-  if (isLoading && !['/privacy','/terms','/about'].includes(window.location.pathname) && !window.location.pathname.startsWith('/s/')) {
+  if (isLoading && !['/privacy','/terms','/about','/oauth-complete'].includes(window.location.pathname) && !window.location.pathname.startsWith('/s/')) {
     return (
       <div className="h-screen w-screen flex flex-col items-center justify-center bg-background">
         <div className="bg-blue-600 p-3 rounded-2xl text-white shadow-lg mb-4 animate-bounce">
@@ -84,6 +83,7 @@ function AppContent() {
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/about" element={<AboutPage />} />
         <Route path="/s/:token" element={<SharePage />} />
+        <Route path="/oauth-complete" element={<OAuthComplete />} />
         {/* Protected App Routes */}
         <Route element={<ProtectedRoute />}>
           <Route element={<MainLayout />}>
@@ -93,20 +93,20 @@ function AppContent() {
             
             <Route path="/files" element={<CrossDriveView mode="all" />} />
             <Route path="/recent" element={<CrossDriveView mode="recent" />} />
-            <Route path="/starred" element={viewer ? <Navigate to="/" replace /> : <CrossDriveView mode="starred" />} />
-            <Route path="/shared" element={viewer ? <Navigate to="/" replace /> : <CrossDriveView mode="shared" />} />
-            <Route path="/drives" element={viewer ? <Navigate to="/" replace /> : <ConnectedDrives />} />
-            <Route path="/analytics" element={viewer ? <Navigate to="/" replace /> : <Analytics />} />
+            <Route path="/starred" element={<CrossDriveView mode="starred" />} />
+            <Route path="/shared" element={<CrossDriveView mode="shared" />} />
+            <Route path="/drives" element={<ConnectedDrives />} />
+            <Route path="/analytics" element={<Analytics />} />
             <Route path="/category/:type" element={<CategoryView />} />
-            <Route path="/trash" element={viewer ? <Navigate to="/" replace /> : <CrossDriveView mode="trash" />} />
-            <Route path="/vault" element={viewer ? <Navigate to="/" replace /> : <Vault />} />
+            <Route path="/trash" element={<CrossDriveView mode="trash" />} />
+            <Route path="/vault" element={<Vault />} />
             <Route path="/settings" element={<Navigate to="/profile" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Route>
       </Routes>
       </Suspense></ErrorBoundary>
-      {!viewer && <UploadManager />}
+      <UploadManager />
     <InstallPrompt /></BrowserRouter>
   );
 }

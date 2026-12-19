@@ -11,8 +11,32 @@ import { db } from './db.js';
 import { sendEmail, passwordResetEmail, otpEmail, emailConfigured } from './mailer.js';
 import { APP_URL, cookieOptions, rateLimit, sha256, normalizeEmail, validEmail } from './security.js';
 import { verifySession } from './authMiddleware.js';
-import { getAccess, isViewer } from './roles.js';
-const publicUser = async (user:any) => { const access = await getAccess(user.id, user.email); return { id: user.id, name: user.name, email: user.email, avatar: user.avatar || null, username: user.username || null, timezone: user.timezone || 'Asia/Kolkata', language: user.language || 'English (India)', preferences: user.preferences || null, role: access.role, viewerOf: access.owners.map(o => ({ name: o.name, email: o.email })) }; };
+const publicUser = (user:any) => ({ id: user.id, name: user.name, email: user.email, avatar: user.avatar || null, username: user.username || null, username_lower: user.username_lower || (user.username ? String(user.username).toLowerCase() : null), timezone: user.timezone || 'Asia/Kolkata', language: user.language || 'English (India)', preferences: user.preferences || null });
+
+// ---- Unique usernames (case-insensitive) ----
+// Display case is preserved in `username`; uniqueness is enforced on
+// `username_lower` plus a claim document usernames/{lower} written in the
+// same transaction as the user create/update, so two simultaneous signups
+// cannot both win. Legacy users without username_lower are found by scan.
+const RESERVED_USERNAMES = new Set(['admin','administrator','support','help','mycloudhub','root','system','api','login','register','settings','profile','drives','vault','null','undefined']);
+export const normalizeUsername = (v: unknown) => typeof v === 'string' ? v.trim().replace(/^@+/, '') : '';
+const usernameLower = (v: unknown) => normalizeUsername(v).toLowerCase();
+const validUsername = (v: string) => /^[A-Za-z0-9][A-Za-z0-9._]{2,29}$/.test(v) && !v.endsWith('.') && !v.includes('..') && !RESERVED_USERNAMES.has(v.toLowerCase());
+const USERNAME_FORMAT_ERROR = 'Username must be 3-30 characters: letters, numbers, dots or underscores, starting with a letter or number.';
+const USERNAME_TAKEN_ERROR = 'Username is already taken. Please choose another username.';
+async function usernameOwner(lower: string): Promise<string | null> {
+  const claim = await db.collection('usernames').doc(lower).get();
+  if (claim.exists && claim.data()?.user_id) return claim.data()!.user_id;
+  const byLower = await db.collection('users').where('username_lower', '==', lower).limit(1).get();
+  if (!byLower.empty) return byLower.docs[0].id;
+  const legacy = await db.collection('users').select('username').get();
+  const hit = legacy.docs.find(d => usernameLower(d.data()?.username) === lower);
+  return hit ? hit.id : null;
+}
+const usernameTaken = async (lower: string, exceptUserId?: string) => {
+  const owner = await usernameOwner(lower);
+  return !!owner && owner !== exceptUserId;
+};
 const DUMMY_HASH = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
 const issueSession = (res:any,user:any)=>{const token=jwt.sign({userId:user.id,tv:user.token_version||0},JWT_SECRET!,{expiresIn:'7d'});res.cookie('auth_token',token,cookieOptions(7*24*60*60*1000));};
 
@@ -29,10 +53,23 @@ const router = express.Router();
 const otpDocId = (email: string) => sha256('signup:' + email);
 const otpHash = (email: string, otp: string) => sha256(email + ':' + otp);
 
+
+router.get('/username-available', rateLimit({windowMs:900000,max:60}), async (req, res) => {
+  try {
+    const username = normalizeUsername(req.query.username);
+    if (!validUsername(username)) return res.json({ available: false, valid: false, error: USERNAME_FORMAT_ERROR });
+    const session = await verifySession(req);
+    const taken = await usernameTaken(username.toLowerCase(), session?.id);
+    res.json({ available: !taken, valid: true, ...(taken ? { error: USERNAME_TAKEN_ERROR } : {}) });
+  } catch(e){ console.error('Username check error:',e); res.status(500).json({error:'Could not check username. Please try again.'}); }
+});
+
 router.post('/register/send-otp', rateLimit({windowMs:3600000,max:10,keyByEmail:true}), async (req, res) => {
   try {
-    const name = typeof req.body?.name==='string'?req.body.name.trim():''; const email=normalizeEmail(req.body?.email);
+    const name = typeof req.body?.name==='string'?req.body.name.trim():''; const email=normalizeEmail(req.body?.email); const username=normalizeUsername(req.body?.username);
     if(name.length<2||name.length>100||!validEmail(email)) return res.status(400).json({error:'Valid name and email required'});
+    if(!validUsername(username)) return res.status(400).json({error:USERNAME_FORMAT_ERROR, field:'username'});
+    if(await usernameTaken(username.toLowerCase())) return res.status(409).json({error:USERNAME_TAKEN_ERROR, field:'username', code:'USERNAME_TAKEN'});
     const existing = await db.collection('users').where('email','==',email).get();
     if(!existing.empty) return res.status(400).json({error:'Email already exists. Please log in.'});
     if(!emailConfigured()) return res.status(503).json({error:'Email service is not set up — OTP cannot be sent.'});
@@ -42,9 +79,9 @@ router.post('/register/send-otp', rateLimit({windowMs:3600000,max:10,keyByEmail:
     const wait = Math.ceil((60000-(Date.now()-last))/1000);
     if(wait>0) return res.status(429).json({error:`Please wait ${wait} seconds before requesting another OTP.`, retryAfter: wait});
     const otp = String(crypto.randomInt(100000,1000000));
-    await ref.set({ name, email, otp_hash: otpHash(email,otp), attempts:0,
+    await ref.set({ name, email, username, username_lower: username.toLowerCase(), otp_hash: otpHash(email,otp), attempts:0,
       expires_at:new Date(Date.now()+600000).toISOString(), last_sent_at:new Date().toISOString() });
-    try { const mail=otpEmail(name,otp); await sendEmail(email,mail.subject,mail.html,mail.text); }
+    try { const mail=otpEmail(name,otp,APP_URL); await sendEmail(email,mail.subject,mail.html,mail.text); }
     catch(e){ await ref.delete().catch(()=>{}); console.error('OTP email failed:',(e as Error).message);
       return res.status(502).json({error:'OTP email could not be sent. Check the email address and try again.'}); }
     res.json({ success:true, message:'OTP sent. Please check your inbox and Spam folder.' });
@@ -67,13 +104,32 @@ router.post('/register/verify', rateLimit({windowMs:3600000,max:20,keyByEmail:tr
     const ok = crypto.timingSafeEqual(Buffer.from(otpHash(email,otp)), Buffer.from(String(d.otp_hash||'')));
     if(!ok){ await ref.update({attempts:(d.attempts||0)+1});
       return res.status(400).json({error:`Incorrect OTP. ${4-(d.attempts||0)} attempts left.`}); }
+    const username = normalizeUsername(req.body?.username);
+    const finalUsername = username || normalizeUsername(d.username);
+    if(!validUsername(finalUsername)) return res.status(400).json({error:USERNAME_FORMAT_ERROR, field:'username'});
+    if(d.username_lower && d.username_lower !== finalUsername.toLowerCase())
+      return res.status(400).json({error:'Username does not match the OTP request. Please request a new OTP.', field:'username'});
+    if(await usernameTaken(finalUsername.toLowerCase()))
+      return res.status(409).json({error:USERNAME_TAKEN_ERROR, field:'username', code:'USERNAME_TAKEN'});
     const hashedPassword = await bcrypt.hash(password,10);
     const newUserRef = db.collection('users').doc();
-    const newUser:any = { id:newUserRef.id, name, email, password_hash:hashedPassword,
+    const newUser:any = { id:newUserRef.id, name, email, username:finalUsername, username_lower:finalUsername.toLowerCase(), password_hash:hashedPassword,
       email_verified:true, token_version:0, created_at:new Date().toISOString() };
-    await newUserRef.set(newUser); await ref.delete();
+    try {
+      await db.runTransaction(async (tx:any) => {
+        const claimRef = db.collection('usernames').doc(finalUsername.toLowerCase());
+        const claim = await tx.get(claimRef);
+        if (claim.exists && claim.data()?.user_id !== newUserRef.id) throw Object.assign(new Error(USERNAME_TAKEN_ERROR), { code:'USERNAME_TAKEN' });
+        tx.set(newUserRef, newUser);
+        tx.set(claimRef, { user_id:newUserRef.id, username:finalUsername, created_at:new Date().toISOString() });
+      });
+    } catch(e:any) {
+      if(e?.code==='USERNAME_TAKEN') return res.status(409).json({error:USERNAME_TAKEN_ERROR, field:'username', code:'USERNAME_TAKEN'});
+      throw e;
+    }
+    await ref.delete();
     issueSession(res,newUser);
-    res.status(201).json({ user: await publicUser(newUser) });
+    res.status(201).json({ user: publicUser(newUser) });
   } catch(e){ console.error('Verify OTP error:',e); res.status(500).json({error:'Internal server error'}); }
 });
 
@@ -96,7 +152,7 @@ router.post('/login', rateLimit({windowMs:900000,max:10,keyByEmail:true}), async
 
     issueSession(res,user);
 
-    res.json({ user: await publicUser(user) });
+    res.json({ user: publicUser(user) });
   } catch (error) {
     console.error('Login error:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -108,11 +164,11 @@ router.get('/me', async (req, res) => {
   const s = await verifySession(req);
   if (!s) return res.status(401).json({ error: 'Unauthorized' });
   const user = s.user;
-  res.json({ user: await publicUser(user) });
+  res.json({ user: publicUser(user) });
 });
 
 // Logout
-router.post('/logout', (req, res) => {
+router.post('/logout', (_req, res) => {
   res.clearCookie('auth_token', cookieOptions());
   res.json({ success: true });
 });
@@ -194,8 +250,6 @@ router.post('/reset-password', rateLimit({windowMs:3600000,max:10}), async (req,
 router.patch('/profile', async (req, res) => {
   const session = await verifySession(req);
   if (!session) return res.status(401).json({ error: 'Unauthorized' });
-  if (isViewer(await getAccess(session.id, session.user.email)))
-    return res.status(403).json({ error: 'Viewer access is read-only. Settings cannot be changed.', code: 'VIEWER_READ_ONLY' });
   try {
     const decoded = { userId: session.id };
     const { name, timezone, language, username, avatar, preferences } = req.body || {};
@@ -203,14 +257,48 @@ router.patch('/profile', async (req, res) => {
     if (typeof name === 'string' && name.trim().length >= 2) update.name = name.trim();
     if (typeof timezone === 'string') update.timezone = timezone;
     if (typeof language === 'string') update.language = language;
-    if (typeof username === 'string') update.username = username;
+    let usernameChange: { display: string; lower: string } | null = null;
+    if (typeof username === 'string' && username.trim() !== '') {
+      const display = normalizeUsername(username);
+      if (!validUsername(display)) return res.status(400).json({ error: USERNAME_FORMAT_ERROR, field: 'username' });
+      if (await usernameTaken(display.toLowerCase(), decoded.userId))
+        return res.status(409).json({ error: USERNAME_TAKEN_ERROR, field: 'username', code: 'USERNAME_TAKEN' });
+      usernameChange = { display, lower: display.toLowerCase() };
+      update.username = display; update.username_lower = display.toLowerCase();
+    }
     if (typeof avatar === 'string') {
       if (avatar.length > 400000) return res.status(400).json({ error: 'Avatar image too large' });
       update.avatar = avatar;
     }
     if (preferences && typeof preferences === 'object') update.preferences = preferences;
-    if (Object.keys(update).length) await db.collection('users').doc(decoded.userId).update(update);
-    res.json({ success: true });
+    if (usernameChange) {
+      try {
+        await db.runTransaction(async (tx:any) => {
+          const userRef = db.collection('users').doc(decoded.userId);
+          const userDoc = await tx.get(userRef);
+          if (!userDoc.exists) throw Object.assign(new Error('Unauthorized'), { code:'UNAUTHORIZED' });
+          const claimRef = db.collection('usernames').doc(usernameChange!.lower);
+          const claim = await tx.get(claimRef);
+          if (claim.exists && claim.data()?.user_id !== decoded.userId)
+            throw Object.assign(new Error(USERNAME_TAKEN_ERROR), { code:'USERNAME_TAKEN' });
+          const oldLower = usernameLower(userDoc.data()?.username_lower || userDoc.data()?.username);
+          if (oldLower && oldLower !== usernameChange!.lower) {
+            const oldClaimRef = db.collection('usernames').doc(oldLower);
+            const oldClaim = await tx.get(oldClaimRef);
+            if (oldClaim.exists && oldClaim.data()?.user_id === decoded.userId) tx.delete(oldClaimRef);
+          }
+          tx.update(userRef, update);
+          tx.set(claimRef, { user_id: decoded.userId, username: usernameChange!.display, updated_at: new Date().toISOString() }, { merge: true });
+        });
+      } catch(e:any) {
+        if(e?.code==='USERNAME_TAKEN') return res.status(409).json({ error: USERNAME_TAKEN_ERROR, field:'username', code:'USERNAME_TAKEN' });
+        if(e?.code==='UNAUTHORIZED') return res.status(401).json({ error:'Unauthorized' });
+        throw e;
+      }
+    } else if (Object.keys(update).length) {
+      await db.collection('users').doc(decoded.userId).update(update);
+    }
+    res.json({ success: true, ...(usernameChange ? { username: usernameChange.display } : {}) });
   } catch (err) {
     console.error('Profile update error:', err);
     res.status(500).json({ error: 'Internal server error' });

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
-import { Mail, Lock, User, ShieldCheck, ArrowLeft } from 'lucide-react';
+import { Mail, Lock, User, ShieldCheck, ArrowLeft, AtSign, CheckCircle2, XCircle } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 
 export function Register() {
@@ -10,6 +10,8 @@ export function Register() {
   const setUser = useAuthStore((s) => s.setUser);
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
+  const [usernameStatus, setUsernameStatus] = useState<{ state: 'idle'|'checking'|'available'|'taken'|'invalid'; message?: string }>({ state: 'idle' });
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [password, setPassword] = useState('');
@@ -24,6 +26,24 @@ export function Register() {
     return () => clearInterval(t);
   }, [cooldown > 0]);
 
+  useEffect(() => {
+    const clean = username.trim().replace(/^@+/, '');
+    if (!clean) { setUsernameStatus({ state: 'idle' }); return; }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._]{2,29}$/.test(clean) || clean.endsWith('.') || clean.includes('..')) {
+      setUsernameStatus({ state: 'invalid', message: '3-30 characters: letters, numbers, dots or underscores.' }); return;
+    }
+    setUsernameStatus({ state: 'checking' });
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/auth/username-available?username=${encodeURIComponent(clean)}`, { credentials: 'include' });
+        const d = await r.json().catch(() => ({}));
+        if (d.available) setUsernameStatus({ state: 'available', message: `@${clean} is available` });
+        else setUsernameStatus({ state: d.valid === false ? 'invalid' : 'taken', message: d.error || 'Username is already taken. Please choose another username.' });
+      } catch { setUsernameStatus({ state: 'idle' }); }
+    }, 450);
+    return () => clearTimeout(t);
+  }, [username]);
+
   const post = async (url: string, body: any) => {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify(body) });
     const data = await r.json().catch(() => ({}));
@@ -34,10 +54,14 @@ export function Register() {
   const sendOtp = async () => {
     setError(null); setInfo(null);
     if (name.trim().length < 2) return setError('Enter your name');
+    const cleanUsername = username.trim().replace(/^@+/, '');
+    if (!/^[A-Za-z0-9][A-Za-z0-9._]{2,29}$/.test(cleanUsername)) return setError('Choose a username (3-30 letters, numbers, dots or underscores)');
+    if (usernameStatus.state === 'taken') return setError('Username is already taken. Please choose another username.');
+    if (usernameStatus.state === 'checking') return setError('Please wait while we check your username.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) return setError('Enter a valid email');
     setBusy(true);
     try {
-      const d = await post('/api/auth/register/send-otp', { name: name.trim(), email: email.trim() });
+      const d = await post('/api/auth/register/send-otp', { name: name.trim(), email: email.trim(), username: cleanUsername });
       setStep(2); setCooldown(60);
       setInfo(d.message || 'OTP sent. Please check your inbox and Spam folder.');
     } catch (e: any) { setError(e.message); if (e.retryAfter) { setStep(2); setCooldown(e.retryAfter); } }
@@ -50,7 +74,7 @@ export function Register() {
     if (password.length < 8) return setError('Password must be at least 8 characters');
     setBusy(true);
     try {
-      const d = await post('/api/auth/register/verify', { name: name.trim(), email: email.trim(), otp, password });
+      const d = await post('/api/auth/register/verify', { name: name.trim(), email: email.trim(), username: username.trim().replace(/^@+/, ''), otp, password });
       setUser(d.user); navigate('/');
     } catch (e: any) { setError(e.message); }
     finally { setBusy(false); }
@@ -77,6 +101,13 @@ export function Register() {
           <div>
             <label className="block text-sm font-medium text-foreground mb-1.5">Full name</label>
             <Input value={name} onChange={(e: any) => setName(e.target.value)} type="text" placeholder="Your name" autoComplete="name" icon={<User className="w-4 h-4" />} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1.5">Username</label>
+            <Input value={username} onChange={(e: any) => setUsername(e.target.value.replace(/\s/g, ''))} type="text" placeholder="your.username" autoComplete="username" icon={<AtSign className="w-4 h-4" />} className={usernameStatus.state === 'taken' || usernameStatus.state === 'invalid' ? 'border-red-500' : ''} />
+            {usernameStatus.state === 'checking' && <p className="mt-1.5 text-xs text-muted-foreground">Checking availability…</p>}
+            {usernameStatus.state === 'available' && <p className="mt-1.5 text-xs font-medium text-emerald-600 flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" />{usernameStatus.message}</p>}
+            {(usernameStatus.state === 'taken' || usernameStatus.state === 'invalid') && <p className="mt-1.5 text-xs font-medium text-red-500 flex items-center gap-1"><XCircle className="w-3.5 h-3.5" />{usernameStatus.message}</p>}
           </div>
           <div>
             <label className="block text-sm font-medium text-foreground mb-1.5">Email address</label>

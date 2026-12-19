@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { FileFilterBar } from '../components/dashboard/FileFilterBar';
+import { startDriveConnect } from '../lib/driveConnect';
 import { applyFileFilters, defaultFilters, FileFilterState } from '../lib/fileFilters';
+import { FileFilterBar } from '../components/dashboard/FileFilterBar';
 import { promptDialog, toast, confirmDialog } from '../store/toastStore';
 import { downloadWithNotification } from '../lib/download';
 import { usePrefsStore } from '../store/prefsStore';
@@ -9,30 +10,10 @@ import { BackButton } from '../components/ui/BackButton';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useUploadStore } from '../store/uploadStore';
 import { useDropzone } from 'react-dropzone';
-import { 
-  ChevronRight, 
-  Folder, 
-  File, 
-  LayoutGrid, 
-  List as ListIcon, 
-  Image as ImageIcon, 
-  Video, 
-  FileText, 
-  Music, 
-  Archive, 
-  HardDrive,
-  FileIcon,
-  Search,
-  Filter,
-  ArrowUpDown,
-  MoreVertical,
-  Upload
-} from 'lucide-react';
+import { ChevronRight, Folder, LayoutGrid, List as ListIcon, HardDrive, ArrowUpDown, MoreVertical, Upload } from 'lucide-react';
 import { Button } from '../components/ui/Button';
-import { Input } from '../components/ui/Input';
 import { Avatar } from '../components/ui/Avatar';
 import { useDriveStore } from '../store/driveStore';
-import { useIsViewer } from '../store/authStore';
 
 interface DriveFile {
   id: string;
@@ -52,18 +33,15 @@ interface Breadcrumb {
 }
 
 import { FileActionModal } from '../components/dashboard/FileActionModal';
-import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl, directThumbUrl } from '../lib/fileUtils';
+import { formatSize, formatDate, getFileIcon, isFolder, directThumbUrl } from '../lib/fileUtils';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
 import { FileListItem } from '../components/dashboard/FileListItem';
-import { AnimatePresence, motion } from 'motion/react';
-import { X as CloseIcon } from 'lucide-react';
 
 export function DriveExplorer() {
   const { id: driveId } = useParams<{ id: string }>();
   const location = useLocation();
   const navigate = useNavigate();
   const { drives, fetchDrives, isLoading: drivesLoading, error: drivesError } = useDriveStore();
-  const viewer = useIsViewer();
   
   const drive = drives.find(d => d.id === driveId);
 
@@ -294,7 +272,7 @@ export function DriveExplorer() {
     useUploadStore.getState().addTasks(acceptedFiles, driveId, currentFolder.id);
   }, [driveId, currentFolder.id]);
 
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({ onDrop, noClick: true, maxFiles: 1000, disabled: viewer } as any);
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({ onDrop, noClick: true, maxFiles: 1000, disabled: false } as any);
 
   if (!drive) {
     // Drives finished loading and this id is not one of them (bad/old link,
@@ -369,7 +347,7 @@ export function DriveExplorer() {
         <div className="flex w-full min-w-0 items-center gap-2 md:w-auto md:gap-3">
           {/* Filters */}
           <div className="hidden lg:flex bg-muted/50 rounded-lg p-1 border border-border/50">
-            {(viewer ? (['all', 'images', 'videos'] as const) : (['all', 'images', 'videos', 'documents', 'audio', 'archives', 'other'] as const)).map(f => (
+            {(['all', 'images', 'videos', 'documents', 'audio', 'archives', 'other'] as const).map(f => (
               <button
                 key={f}
                 onClick={() => setFilter(f)}
@@ -381,7 +359,6 @@ export function DriveExplorer() {
           </div>
 
           <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto md:flex-nowrap">
-            {!viewer && (<>
             <Button size="sm" variant="outline" className="min-w-[7.5rem] flex-1 justify-center gap-2 whitespace-nowrap md:flex-none" onClick={async () => {
               const name = await promptDialog('New folder', 'Folder name');
               if (name) {
@@ -439,7 +416,6 @@ export function DriveExplorer() {
                 <Folder className="w-4 h-4" /> Folder
               </Button>
             </div>
-            </>)}
             <div className="ml-auto flex shrink-0 items-center border border-border/50 rounded-lg p-1 bg-muted/50 md:ml-0">
               <Button 
                 variant="ghost" 
@@ -471,16 +447,13 @@ export function DriveExplorer() {
           </button>
         ))}
         <span className="text-[11px] text-muted-foreground font-medium ml-1 shrink-0">{displayFiles.length} items</span>
-        {!viewer && (<>
         <button onClick={() => setSelected(selected.size === displayFiles.length ? new Set() : new Set(displayFiles.map(f=>f.id)))}
           className="shrink-0 px-3.5 h-9 rounded-full text-xs font-bold glass text-muted-foreground active:scale-95 transition">
           {selected.size === displayFiles.length && displayFiles.length ? 'Clear all' : 'Select all'}
         </button>
         <span className="text-[11px] text-muted-foreground shrink-0 hidden sm:inline">Long-press a file to select</span>
-        </>)}
-        {viewer && <span className="text-[11px] text-muted-foreground font-medium shrink-0">Read-only · photos &amp; videos only</span>}
       </div>
-      {!viewer && selected.size > 0 && (
+      {selected.size > 0 && (
         <div className="flex items-center gap-2 mb-3 overflow-x-auto pb-1">
           <span className="text-sm font-bold shrink-0">{selected.size} selected</span>
           <Button size="sm" variant="outline" onClick={async () => {
@@ -513,7 +486,7 @@ export function DriveExplorer() {
             <p className="font-semibold">Failed to load files</p>
             <p className="text-sm opacity-80">{error}</p>
             {needsReauth ? (
-              <Button onClick={() => { window.location.href = `/api/drives/google/connect?driveId=${driveId}`; }} className="mt-4">Reconnect Google Drive</Button>
+              <Button onClick={() => startDriveConnect(driveId, { onSuccess: () => { toast('Google Drive reconnected successfully.', 'success'); fetchDrives(); fetchFiles(); }, onError: (m) => toast(m, 'error') })} className="mt-4">Reconnect Google Drive</Button>
             ) : (
               <Button variant="outline" onClick={() => fetchFiles()} className="mt-4">Try Again</Button>
             )}
@@ -522,7 +495,7 @@ export function DriveExplorer() {
           <div className="flex flex-col items-center justify-center h-full p-8 text-muted-foreground text-center">
             <Folder className="w-16 h-16 mb-4 opacity-20" />
             <p className="font-medium text-foreground">This folder is empty</p>
-            <p className="text-sm mt-1">{viewer ? 'No photos or videos in this folder.' : 'Files uploaded to this folder will appear here.'}</p>
+            <p className="text-sm mt-1">Files uploaded to this folder will appear here.</p>
           </div>
         ) : (
           <div 
@@ -544,7 +517,7 @@ export function DriveExplorer() {
                       transform: `translateY(${virtualRow.start}px)`,
                     }}
                   >
-                    <FileListItem file={file} driveId={driveId} selected={selected.has(file.id)} selectMode={selected.size>0} onLongPress={() => { if (!viewer) toggleSelect(file.id); }} onClick={() => handleFileClick(file)} onActions={() => setSelectedActionFile(file)} />
+                    <FileListItem file={file} driveId={driveId} selected={selected.has(file.id)} selectMode={selected.size>0} onLongPress={() => { toggleSelect(file.id); }} onClick={() => handleFileClick(file)} onActions={() => setSelectedActionFile(file)} />
                   </div>
                 );
               })
@@ -554,7 +527,7 @@ export function DriveExplorer() {
                   key={file.id}
                   className={`group relative flex min-w-0 flex-col glass rounded-[1.4rem] overflow-hidden cursor-pointer active:scale-[0.98] transition-all duration-200 select-none ${selected.has(file.id) ? 'ring-2 ring-violet-500' : ''}`}
                   onClick={() => handleFileClick(file)}
-                  onContextMenu={(e) => { e.preventDefault(); if (!viewer) toggleSelect(file.id); }}
+                  onContextMenu={(e) => { e.preventDefault(); toggleSelect(file.id); }}
                 >
                   {selected.size > 0 && <span className={`absolute z-10 m-2 w-6 h-6 rounded-full border-2 flex items-center justify-center text-xs ${selected.has(file.id) ? 'bg-violet-600 border-violet-600 text-white' : 'border-white/70 bg-black/20 text-transparent'}`}>✓</span>}
                   <div className="relative aspect-[4/3] bg-muted/30 flex items-center justify-center overflow-hidden border-b border-border/30">
