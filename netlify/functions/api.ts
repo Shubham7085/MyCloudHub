@@ -3,17 +3,16 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import authRoutes from '../../src/server/auth.js';
 import drivesRoutes from '../../src/server/drives.js';
-
+import { securityHeaders, corsAndOriginCheck } from '../../src/server/security.js';
 const app = express();
 app.set('trust proxy', 1);
-app.use(express.json());
+app.disable('x-powered-by');
+app.use(securityHeaders);
+app.use(corsAndOriginCheck);
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 app.use(cookieParser());
-
 app.use('/api/auth', authRoutes);
 app.use('/api/drives', drivesRoutes);
-
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', env: process.env.NODE_ENV || 'unknown' });
-});
-
+app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 export const handler = serverless(app);

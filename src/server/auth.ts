@@ -9,6 +9,10 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { db } from './db.js';
 import { sendEmail, passwordResetEmail, emailConfigured } from './mailer.js';
+import { APP_URL, cookieOptions, rateLimit, sha256, normalizeEmail, validEmail } from './security.js';
+import { verifySession } from './authMiddleware.js';
+const DUMMY_HASH = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
+const issueSession = (res:any,user:any)=>{const token=jwt.sign({userId:user.id,tv:user.token_version||0},JWT_SECRET!,{expiresIn:'7d'});res.cookie('auth_token',token,cookieOptions(7*24*60*60*1000));};
 
 // SECURITY FIX: Strict JWT_SECRET check — no fallback, no hardcoded secret
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -16,61 +20,13 @@ if (!JWT_SECRET) {
   throw new Error('JWT_SECRET environment variable is required. Set it in your .env or hosting dashboard before starting the server.');
 }
 
-// DEV DEMO MODE CONFIGURATION
-const ENABLE_DEMO_MODE = process.env.NODE_ENV !== 'production';
-if (ENABLE_DEMO_MODE) {
-  import('bcryptjs').then(async (bcrypt) => {
-    const demoPasswordHash = bcrypt.hashSync('Demo@12345', 10);
-    const demoUser = {
-      id: 'demo-user-id',
-      email: 'demo@mycloudhub.com',
-      password_hash: demoPasswordHash,
-      name: 'Demo User (DEV MODE)',
-      created_at: new Date()
-    };
-
-    // Only add if not already present
-    const userDoc = await db.collection('users').doc('demo-user-id').get();
-    if (!userDoc.exists) {
-      await db.collection('users').doc('demo-user-id').set(demoUser);
-
-      // Seed some mock drives for the demo user to test the UI
-      await db.collection('drives').doc('demo-drive-1').set({
-        id: 'demo-drive-1',
-        user_id: 'demo-user-id',
-        provider: 'google',
-        provider_account_id: 'demo-acc-1',
-        email: 'demo.personal@gmail.com',
-        name: 'Personal Drive',
-        used_space: 45 * 1024 * 1024 * 1024,
-        total_space: 100 * 1024 * 1024 * 1024,
-        status: 'healthy',
-        last_sync: new Date(),
-        created_at: new Date()
-      });
-      await db.collection('drives').doc('demo-drive-2').set({
-        id: 'demo-drive-2',
-        user_id: 'demo-user-id',
-        provider: 'onedrive',
-        provider_account_id: 'demo-acc-2',
-        email: 'demo.work@company.com',
-        name: 'Work Drive',
-        used_space: 89 * 1024 * 1024 * 1024,
-        total_space: 200 * 1024 * 1024 * 1024,
-        status: 'healthy',
-        last_sync: new Date(),
-        created_at: new Date()
-      });
-    }
-  }).catch(console.error);
-}
-
 const router = express.Router();
 
 // Register
-router.post('/register', async (req, res) => {
+router.post('/register', rateLimit({windowMs:3600000,max:5,keyByEmail:true}), async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const name = typeof req.body?.name==='string'?req.body.name.trim():''; const email=normalizeEmail(req.body?.email); const password=req.body?.password;
+    if(name.length<2||name.length>100||!validEmail(email)||typeof password!=='string'||password.length<8||password.length>128) return res.status(400).json({error:'Valid name, email and 8+ character password required'});
 
     // Check existing
     const usersSnapshot = await db.collection('users').where('email', '==', email).get();
@@ -87,19 +43,12 @@ router.post('/register', async (req, res) => {
       id: newUserRef.id,
       name,
       email,
-      password_hash: hashedPassword,
+      password_hash: hashedPassword, token_version: 0, created_at: new Date().toISOString(),
     };
 
     await newUserRef.set(newUser);
 
-    // Create session
-    const token = jwt.sign({ userId: newUser.id }, JWT_SECRET, { expiresIn: '7d' });
-    res.cookie('auth_token', token, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'none',
-      maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
-    });
+    issueSession(res,newUser);
 
     res.status(201).json({
       user: { id: newUser.id, name: newUser.name, email: newUser.email }
@@ -111,28 +60,20 @@ router.post('/register', async (req, res) => {
 });
 
 // Login
-router.post('/login', async (req, res) => {
+router.post('/login', rateLimit({windowMs:900000,max:10,keyByEmail:true}), async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const email=normalizeEmail(req.body?.email); const password=typeof req.body?.password==='string'?req.body.password:'';
 
-    const usersSnapshot = await db.collection('users').where('email', '==', email).get();
-    if (usersSnapshot.empty) {
-      return res.status(401).json({ error: 'Invalid email or password' });
-    }
-    const user = usersSnapshot.docs[0].data();
-
-    const valid = await bcrypt.compare(password, user.password_hash);
+    let usersSnapshot = await db.collection('users').where('email', '==', email).get();
+    if (usersSnapshot.empty && typeof req.body?.email==='string' && req.body.email!==email) usersSnapshot = await db.collection('users').where('email','==',req.body.email).get();
+    const user = usersSnapshot.empty ? null : usersSnapshot.docs[0].data();
+    const valid = await bcrypt.compare(password, user?.password_hash || DUMMY_HASH);
+    if (!user) return res.status(401).json({ error: 'Invalid email or password' });
     if (!valid) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
-    const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '7d' });
-    res.cookie('auth_token', token, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'none',
-      maxAge: 7 * 24 * 60 * 60 * 1000
-    });
+    issueSession(res,user);
 
     res.json({
       user: { id: user.id, name: user.name, email: user.email, avatar: user.avatar || null, username: user.username || null, timezone: user.timezone || 'Asia/Kolkata', language: user.language || 'English (India)', preferences: user.preferences || null }
@@ -145,38 +86,22 @@ router.post('/login', async (req, res) => {
 
 // Get Current User (Session check)
 router.get('/me', async (req, res) => {
-  const token = req.cookies.auth_token;
-  if (!token) return res.status(401).json({ error: 'Unauthorized' });
-
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET) as any;
-    const userDoc = await db.collection('users').doc(decoded.userId).get();
-
-    if (!userDoc.exists) return res.status(401).json({ error: 'Unauthorized' });
-    const user = userDoc.data()!;
-
-    res.json({
-      user: { id: user.id, name: user.name, email: user.email, avatar: user.avatar || null, username: user.username || null, timezone: user.timezone || 'Asia/Kolkata', language: user.language || 'English (India)', preferences: user.preferences || null }
-    });
-  } catch (err) {
-    res.status(401).json({ error: 'Unauthorized' });
-  }
+  const s = await verifySession(req);
+  if (!s) return res.status(401).json({ error: 'Unauthorized' });
+  const user = s.user;
+  res.json({ user: { id: user.id, name: user.name, email: user.email, avatar: user.avatar || null, username: user.username || null, timezone: user.timezone || 'Asia/Kolkata', language: user.language || 'English (India)', preferences: user.preferences || null } });
 });
 
 // Logout
 router.post('/logout', (req, res) => {
-  res.clearCookie('auth_token', {
-    httpOnly: true,
-    secure: true,
-    sameSite: 'none'
-  });
+  res.clearCookie('auth_token', cookieOptions());
   res.json({ success: true });
 });
 
 // Forgot Password
-router.post('/forgot-password', async (req, res) => {
+router.post('/forgot-password', rateLimit({windowMs:3600000,max:5,keyByEmail:true}), async (req, res) => {
   try {
-    const { email } = req.body;
+    const email=normalizeEmail(req.body?.email); if(!validEmail(email)) return res.json({success:true});
     const usersSnapshot = await db.collection('users').where('email', '==', email).get();
     if (usersSnapshot.empty) {
       // Don't reveal if email exists or not
@@ -187,13 +112,11 @@ router.post('/forgot-password', async (req, res) => {
     // SECURITY FIX: Use cryptographically secure random token instead of Math.random()
     const resetToken = crypto.randomBytes(32).toString('hex');
 
-    await db.collection('passwordResetTokens').add({
-      user_id: user.id,
-      token: resetToken,
-      expires_at: new Date(Date.now() + 3600000).toISOString() // 1 hour
-    });
+    const old = await db.collection('passwordResetTokens').where('user_id','==',user.id).get();
+    await Promise.all(old.docs.map(d=>d.ref.delete()));
+    await db.collection('passwordResetTokens').add({ user_id: user.id, token_hash: sha256(resetToken), expires_at: new Date(Date.now() + 3600000).toISOString() });
 
-    const appUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const appUrl = APP_URL;
     const resetUrl = `${appUrl}/reset-password?token=${resetToken}`;
     if (emailConfigured()) {
       try {
@@ -215,14 +138,15 @@ router.post('/forgot-password', async (req, res) => {
 });
 
 // Reset Password
-router.post('/reset-password', async (req, res) => {
+router.post('/reset-password', rateLimit({windowMs:3600000,max:10}), async (req, res) => {
   try {
     const { token, password } = req.body;
     if (!token || !password || String(password).length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters' });
     }
 
-    const tokenSnapshot = await db.collection('passwordResetTokens').where('token', '==', token).get();
+    let tokenSnapshot = await db.collection('passwordResetTokens').where('token_hash', '==', sha256(String(token))).get();
+    if (tokenSnapshot.empty) tokenSnapshot = await db.collection('passwordResetTokens').where('token','==',token).get();
     if (tokenSnapshot.empty) {
       return res.status(400).json({ error: 'Invalid or expired token' });
     }
@@ -233,11 +157,10 @@ router.post('/reset-password', async (req, res) => {
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
-    await db.collection('users').doc(tokenData.user_id).update({
-      password_hash: hashedPassword
-    });
-
-    await tokenSnapshot.docs[0].ref.delete();
+    const userDoc = await db.collection('users').doc(tokenData.user_id).get();
+    await db.collection('users').doc(tokenData.user_id).update({ password_hash: hashedPassword, token_version: ((userDoc.data()?.token_version)||0)+1 });
+    const all = await db.collection('passwordResetTokens').where('user_id','==',tokenData.user_id).get();
+    await Promise.all(all.docs.map(d=>d.ref.delete()));
 
     res.json({ success: true });
   } catch (err) {
@@ -248,10 +171,10 @@ router.post('/reset-password', async (req, res) => {
 
 // Profile Update (partial — only provided fields)
 router.patch('/profile', async (req, res) => {
-  const token = req.cookies.auth_token;
-  if (!token) return res.status(401).json({ error: 'Unauthorized' });
+  const session = await verifySession(req);
+  if (!session) return res.status(401).json({ error: 'Unauthorized' });
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as any;
+    const decoded = { userId: session.id };
     const { name, timezone, language, username, avatar, preferences } = req.body || {};
     const update: any = {};
     if (typeof name === 'string' && name.trim().length >= 2) update.name = name.trim();
@@ -272,11 +195,11 @@ router.patch('/profile', async (req, res) => {
 });
 
 // Change Password (verifies current password)
-router.post('/change-password', async (req, res) => {
-  const token = req.cookies.auth_token;
-  if (!token) return res.status(401).json({ error: 'Unauthorized' });
+router.post('/change-password', rateLimit({windowMs:3600000,max:10}), async (req, res) => {
+  const session = await verifySession(req);
+  if (!session) return res.status(401).json({ error: 'Unauthorized' });
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as any;
+    const decoded = { userId: session.id };
     const { currentPassword, newPassword } = req.body || {};
     if (!currentPassword || !newPassword || String(newPassword).length < 8) {
       return res.status(400).json({ error: 'New password must be at least 8 characters' });
@@ -287,8 +210,7 @@ router.post('/change-password', async (req, res) => {
     const valid = await bcrypt.compare(currentPassword, user.password_hash);
     if (!valid) return res.status(400).json({ error: 'Current password is incorrect' });
     const hashedPassword = await bcrypt.hash(newPassword, 10);
-    await db.collection('users').doc(decoded.userId).update({ password_hash: hashedPassword });
-    res.json({ success: true });
+    const updated={...user,password_hash:hashedPassword,token_version:(user.token_version||0)+1}; await db.collection('users').doc(decoded.userId).update({ password_hash: hashedPassword, token_version: updated.token_version }); issueSession(res,updated); res.json({ success: true });
   } catch (err) {
     console.error('Change password error:', err);
     res.status(500).json({ error: 'Internal server error' });

@@ -3,17 +3,16 @@ import { Readable } from "stream";
 import express from 'express';
 import { google } from 'googleapis';
 import { db } from './db.js';
-import { requireAuth, AuthRequest } from './authMiddleware.js';
+import { requireAuth, verifySession, AuthRequest } from './authMiddleware.js';
+import crypto from 'crypto';
+import { APP_URL, JWT_SECRET, encryptToken, decryptToken, encryptionEnabled, sha256, validDriveId, contentDisposition } from './security.js';
 
 const router = express.Router();
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25*1024*1024, files: 1 } });
+const sanitizeDrive=(d:any,id?:string)=>({id:d.id||id,provider:d.provider,provider_account_id:d.provider_account_id,email:d.email,name:d.name,avatar_url:d.avatar_url,used_space:d.used_space,total_space:d.total_space,status:d.status,last_sync:d.last_sync});
 
 // Base URL handling for local vs cloud environment
-const getBaseUrl = (req: express.Request) => {
-  const protocol = req.headers['x-forwarded-proto'] || req.protocol;
-  const host = req.headers['x-forwarded-host'] || req.headers.host;
-  return `${protocol}://${host}`;
-};
+const getBaseUrl = (_req: express.Request) => APP_URL;
 
 const getOAuth2Client = (req: express.Request) => {
   return new google.auth.OAuth2(
@@ -35,20 +34,23 @@ const isInvalidGrant = (error: any) => {
 const getDriveAuth = (req: express.Request, driveDoc: any, driveRecord: any) => {
   const client = getOAuth2Client(req);
   client.setCredentials({
-    access_token: driveRecord.access_token,
-    refresh_token: driveRecord.refresh_token,
+    access_token: decryptToken(driveRecord.access_token),
+    refresh_token: decryptToken(driveRecord.refresh_token),
     expiry_date: driveRecord.expires_at ? new Date(driveRecord.expires_at).getTime() : undefined
   });
   client.on('tokens', (tokens) => {
     const update: any = {};
-    if (tokens.access_token) update.access_token = tokens.access_token;
-    if (tokens.refresh_token) update.refresh_token = tokens.refresh_token;
+    if (tokens.access_token) update.access_token = encryptToken(tokens.access_token);
+    if (tokens.refresh_token) update.refresh_token = encryptToken(tokens.refresh_token);
     if (tokens.expiry_date) update.expires_at = new Date(tokens.expiry_date).toISOString();
     if (Object.keys(update).length) {
       update.status = 'healthy';
       driveDoc.ref.update(update).catch((e: any) => console.error('Token save failed:', e));
     }
   });
+  if (encryptionEnabled() && ((driveRecord.access_token && !String(driveRecord.access_token).startsWith('enc:v1:')) || (driveRecord.refresh_token && !String(driveRecord.refresh_token).startsWith('enc:v1:')))) {
+    driveDoc.ref.update({ access_token: encryptToken(decryptToken(driveRecord.access_token)), refresh_token: encryptToken(decryptToken(driveRecord.refresh_token)) }).catch(()=>{});
+  }
   return client;
 };
 
@@ -56,18 +58,18 @@ const getDriveAuth = (req: express.Request, driveDoc: any, driveRecord: any) => 
 // dead (revoked/expired) and the user must reconnect that drive.
 const sendDriveError = async (res: express.Response, error: any, driveDoc: any, fallback: string) => {
   if (isInvalidGrant(error)) {
-    try { await driveDoc.ref.update({ status: 'error' }); } catch {}
+    try { await driveDoc?.ref.update({ status: 'error' }); } catch {}
     if (!res.headersSent) {
       return res.status(401).json({
         error: 'Google Drive access expired. Please reconnect this drive.',
         code: 'REAUTH_REQUIRED',
-        driveId: driveDoc.id
+        driveId: driveDoc?.id
       });
     }
     return;
   }
   console.error(fallback + ':', error);
-  if (!res.headersSent) res.status(500).json({ error: fallback, details: error?.message });
+  if (!res.headersSent) res.status(500).json({ error: fallback });
 };
 
 // 1. Initiate OAuth
@@ -88,11 +90,15 @@ router.get('/google/connect', requireAuth, async (req: AuthRequest, res) => {
       if (d.exists && d.data()!.user_id === req.user.id) loginHint = d.data()!.email;
     }
 
+    const nonce = crypto.randomBytes(32).toString('hex');
+    await db.collection('oauthStates').doc(sha256(nonce)).set({ user_id: req.user!.id, expires_at: new Date(Date.now()+10*60000).toISOString() });
+    const payload = Buffer.from(JSON.stringify({ u: req.user!.id, n: nonce, exp: Date.now()+10*60000 })).toString('base64url');
+    const sig = crypto.createHmac('sha256', JWT_SECRET!).update(payload).digest('base64url');
     const url = oauth2Client.generateAuthUrl({
       access_type: 'offline',
       prompt: 'consent',
       scope: scopes,
-      state: req.user.id,
+      state: `${payload}.${sig}`,
       ...(loginHint ? { login_hint: loginHint } : {})
     });
     res.redirect(url);
@@ -116,7 +122,17 @@ router.get('/google/callback', async (req, res) => {
       return res.redirect('/drives?error=' + encodeURIComponent('Missing code or state'));
     }
 
-    const userId = state as string;
+    const [payload, sig] = String(state).split('.');
+    const expected = payload ? crypto.createHmac('sha256', JWT_SECRET!).update(payload).digest('base64url') : '';
+    if (!payload || !sig || sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return res.redirect('/drives?error=' + encodeURIComponent('Invalid OAuth state'));
+    let stateData:any; try { stateData = JSON.parse(Buffer.from(payload,'base64url').toString()); } catch { return res.redirect('/drives?error=' + encodeURIComponent('Invalid OAuth state')); }
+    if (!stateData.u || !stateData.n || stateData.exp < Date.now()) return res.redirect('/drives?error=' + encodeURIComponent('OAuth link expired, please try again'));
+    const nonceDoc = await db.collection('oauthStates').doc(sha256(stateData.n)).get();
+    if (!nonceDoc.exists || nonceDoc.data()!.user_id !== stateData.u) return res.redirect('/drives?error=' + encodeURIComponent('Invalid OAuth state'));
+    await nonceDoc.ref.delete();
+    const session = await verifySession(req);
+    if (!session || session.id !== stateData.u) return res.redirect('/login?error=' + encodeURIComponent('Please sign in again to connect Drive'));
+    const userId = stateData.u as string;
 
     const oauth2Client = getOAuth2Client(req);
     const { tokens } = await oauth2Client.getToken(code as string);
@@ -161,7 +177,7 @@ router.get('/google/callback', async (req, res) => {
       email: email,
       name: name,
       avatar_url: avatar,
-      access_token: tokens.access_token,
+      access_token: encryptToken(tokens.access_token),
       expires_at: tokens.expiry_date ? new Date(tokens.expiry_date).toISOString() : null,
       used_space: usedSpace,
       total_space: totalSpace,
@@ -172,10 +188,10 @@ router.get('/google/callback', async (req, res) => {
 
     if (!existingDriveSnapshot.empty) {
       const existingDoc = existingDriveSnapshot.docs[0];
-      newDriveData.refresh_token = tokens.refresh_token || existingDoc.data().refresh_token;
+      newDriveData.refresh_token = tokens.refresh_token ? encryptToken(tokens.refresh_token) : existingDoc.data().refresh_token;
       await existingDoc.ref.update(newDriveData);
     } else {
-      newDriveData.refresh_token = tokens.refresh_token;
+      newDriveData.refresh_token = encryptToken(tokens.refresh_token);
       newDriveData.created_at = new Date().toISOString();
       const newRef = db.collection('drives').doc();
       newDriveData.id = newRef.id;
@@ -193,21 +209,7 @@ router.get('/google/callback', async (req, res) => {
 router.get('/', requireAuth, async (req: AuthRequest, res) => {
   try {
     const drivesSnapshot = await db.collection('drives').where('user_id', '==', req.user!.id).get();
-    const sanitizedDrives = drivesSnapshot.docs.map(doc => {
-      const d = doc.data();
-      return {
-        id: d.id || doc.id,
-        provider: d.provider,
-        provider_account_id: d.provider_account_id,
-        email: d.email,
-        name: d.name,
-        avatar_url: d.avatar_url,
-        used_space: d.used_space,
-        total_space: d.total_space,
-        status: d.status,
-        last_sync: d.last_sync
-      };
-    });
+    const sanitizedDrives = drivesSnapshot.docs.map(doc => sanitizeDrive(doc.data(), doc.id));
     res.json({ drives: sanitizedDrives });
   } catch (error) {
     console.error('Error fetching drives:', error);
@@ -217,23 +219,19 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
 
 // 4. Create resumable upload session
 router.post('/:id/upload/session', requireAuth, async (req: AuthRequest, res) => {
+  let driveDoc: any;
   try {
     const { id } = req.params;
     const { name, mimeType, parentId, size } = req.body;
 
-    if (!name || !mimeType) {
-      return res.status(400).json({ error: 'Missing name or mimeType' });
+    if (typeof name!=='string'||!name.trim()||name.length>255||typeof mimeType!=='string'||!/^[\w.+-]+\/[\w.+-]+$/.test(mimeType)||(parentId&&!validDriveId(parentId))||(size!==undefined&&(!Number.isFinite(Number(size))||Number(size)<0||Number(size)>5*1024**4))) {
+      return res.status(400).json({ error: 'Invalid upload details' });
     }
 
-    const driveDoc = await db.collection('drives').doc(id).get();
+    driveDoc = await db.collection('drives').doc(id).get();
     if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
     const driveRecord = driveDoc.data()!;
     if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
-
-    if (req.user!.id === 'demo-user-id') {
-      return res.json({ uploadUrl: 'mock-upload-url' });
-    }
-
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
     // Refreshes automatically if the access token is expired
     const { token } = await oauth2Client.getAccessToken();
@@ -288,13 +286,6 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
 
   for (const doc of drivesSnapshot.docs) {
     const driveRecord = doc.data();
-    if (req.user!.id === 'demo-user-id') {
-      allResults.push(
-        { id: '1', name: `Demo Result matching "${query}"`, mimeType: 'application/pdf', driveName: driveRecord.name, webViewLink: '#' },
-        { id: '2', name: `Folder with "${query}"`, mimeType: 'application/vnd.google-apps.folder', driveName: driveRecord.name, webViewLink: '#' }
-      );
-      continue;
-    }
 
     try {
       const oauth2Client = getDriveAuth(req, doc, driveRecord);
@@ -302,7 +293,7 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
       const drive = google.drive({ version: 'v3', auth: oauth2Client });
 
       const response = await drive.files.list({
-        q: `name contains '${query.replace(/'/g, "\'")}' and trashed = false`,
+        q: `name contains '${String(query).slice(0,200).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}' and trashed = false`,
         fields: 'files(id, name, mimeType, webViewLink)',
         pageSize: 10
       });
@@ -323,14 +314,6 @@ router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
   const { mode } = req.params;
   const drivesSnapshot = await db.collection('drives').where('user_id', '==', req.user!.id).where('provider', '==', 'google').get();
 
-  if (req.user!.id === 'demo-user-id') {
-    return res.json({
-      files: [
-        { id: '1', name: `Demo ${mode} file 1`, mimeType: 'application/pdf', driveName: 'Demo Drive', webViewLink: '#', modifiedTime: new Date().toISOString() },
-        { id: '2', name: `Demo ${mode} image`, mimeType: 'image/jpeg', driveName: 'Demo Drive', webViewLink: '#', modifiedTime: new Date().toISOString() }
-      ]
-    });
-  }
 
   try {
     const promises = drivesSnapshot.docs.map(async (doc) => {
@@ -394,31 +377,7 @@ router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
 });
 
 // 7. Analytics: Find Duplicates
-router.get('/analytics/duplicates', requireAuth, async (req: AuthRequest, res) => {
-  if (req.user!.id === 'demo-user-id') {
-    return res.json({
-      duplicates: [
-        {
-          name: 'Project_Proposal_Final.pdf',
-          size: 2450000,
-          files: [
-            { id: '101', driveName: 'Personal Drive (Google)' },
-            { id: '102', driveName: 'Work Drive (Google)' }
-          ]
-        },
-        {
-          name: 'IMG_4892.jpg',
-          size: 4200000,
-          files: [
-            { id: '201', driveName: 'Personal Drive (Google)' },
-            { id: '202', driveName: 'Personal Drive (Google)' }
-          ]
-        }
-      ]
-    });
-  }
-  res.json({ duplicates: [] });
-});
+router.get('/analytics/duplicates', requireAuth, async (_req: AuthRequest, res) => { res.json({ duplicates: [] }); });
 
 // 8. Upload a file
 router.post('/:id/upload', requireAuth, upload.single('file'), async (req: AuthRequest, res) => {
@@ -430,10 +389,6 @@ router.post('/:id/upload', requireAuth, upload.single('file'), async (req: AuthR
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
 
-  if (req.user!.id === 'demo-user-id') {
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    return res.json({ success: true, message: 'File uploaded (demo)' });
-  }
 
   try {
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
@@ -466,7 +421,6 @@ router.delete('/:id/files/:fileId', requireAuth, async (req: AuthRequest, res) =
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
 
-  if (req.user!.id === 'demo-user-id') return res.json({ success: true });
 
   try {
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
@@ -489,10 +443,11 @@ router.delete('/:id/files/:fileId/permanent', requireAuth, async (req: AuthReque
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
-  if (req.user!.id === 'demo-user-id') return res.json({ success: true });
   try {
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
     const drive = google.drive({ version: 'v3', auth: oauth2Client });
+    const meta = await drive.files.get({ fileId: req.params.fileId, fields: 'trashed' });
+    if (!meta.data.trashed) return res.status(400).json({ error: 'Only trashed files can be permanently deleted' });
     await drive.files.delete({ fileId: req.params.fileId });
     res.json({ success: true });
   } catch (error: any) {
@@ -503,14 +458,13 @@ router.delete('/:id/files/:fileId/permanent', requireAuth, async (req: AuthReque
 // 10. Rename a file
 router.patch('/:id/files/:fileId/rename', requireAuth, async (req: AuthRequest, res) => {
   const { name } = req.body;
-  if (!name) return res.status(400).json({ error: 'New name is required' });
+  if (typeof name!=='string'||!name.trim()||name.length>255) return res.status(400).json({ error: 'New name is required' });
 
   const driveDoc = await db.collection('drives').doc(req.params.id).get();
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
 
-  if (req.user!.id === 'demo-user-id') return res.json({ success: true });
 
   try {
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
@@ -526,16 +480,13 @@ router.patch('/:id/files/:fileId/rename', requireAuth, async (req: AuthRequest, 
 // 11. Create folder
 router.post('/:id/folders', requireAuth, async (req: AuthRequest, res) => {
   const { name, parentId = 'root' } = req.body;
-  if (!name) return res.status(400).json({ error: 'Folder name is required' });
+  if (typeof name!=='string'||!name.trim()||name.length>255||!validDriveId(parentId)) return res.status(400).json({ error: 'Folder name is required' });
 
   const driveDoc = await db.collection('drives').doc(req.params.id).get();
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
 
-  if (req.user!.id === 'demo-user-id') {
-    return res.json({ success: true, folder: { id: Date.now().toString(), name, mimeType: 'application/vnd.google-apps.folder', modifiedTime: new Date().toISOString() } });
-  }
 
   try {
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
@@ -559,9 +510,6 @@ router.get('/:id/files/:fileId/download', requireAuth, async (req: AuthRequest, 
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
 
-  if (req.user!.id === 'demo-user-id') {
-    return res.status(404).json({ error: 'Demo user cannot download actual files.' });
-  }
 
   try {
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
@@ -573,7 +521,9 @@ router.get('/:id/files/:fileId/download', requireAuth, async (req: AuthRequest, 
       return res.status(400).json({ error: 'Cannot directly download Google Workspace documents. Please open them in Drive.' });
     }
 
-    res.setHeader('Content-Disposition', `attachment; filename="${file.data.name}"`);
+    res.setHeader('Content-Disposition', contentDisposition(file.data.name || 'file'));
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
 
     const response = await drive.files.get({ fileId: req.params.fileId, alt: 'media' }, { responseType: 'stream' });
 
@@ -601,9 +551,6 @@ router.get('/:id/files/:fileId/stream', requireAuth, async (req: AuthRequest, re
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
 
-  if (req.user!.id === 'demo-user-id') {
-    return res.status(404).json({ error: 'Demo user cannot stream actual files.' });
-  }
 
   try {
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
@@ -615,8 +562,12 @@ router.get('/:id/files/:fileId/stream', requireAuth, async (req: AuthRequest, re
       return res.status(400).json({ error: 'Cannot stream Google Workspace documents.' });
     }
 
-    if (file.data.mimeType) res.setHeader('Content-Type', file.data.mimeType);
-    res.setHeader('Content-Disposition', 'inline');
+    const mime = file.data.mimeType || 'application/octet-stream';
+    const safeInline = (/^(image\/(?!svg\+xml)|video\/|audio\/)/.test(mime) || mime === 'application/pdf');
+    res.setHeader('Content-Type', safeInline ? mime : 'application/octet-stream');
+    res.setHeader('Content-Disposition', contentDisposition(file.data.name || 'file', safeInline));
+    res.setHeader('Content-Security-Policy', 'sandbox');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, max-age=3600');
 
     const range = req.headers.range;
@@ -651,7 +602,6 @@ router.get('/:id/files/:fileId/thumbnail', requireAuth, async (req: AuthRequest,
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
-  if (req.user!.id === 'demo-user-id') return res.status(404).json({ error: 'Demo user cannot view thumbnails.' });
   try {
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
     const drive = google.drive({ version: 'v3', auth: oauth2Client });
@@ -659,12 +609,16 @@ router.get('/:id/files/:fileId/thumbnail', requireAuth, async (req: AuthRequest,
     const link = file.data.thumbnailLink;
     if (!link) return res.status(404).json({ error: 'No thumbnail available' });
     const size = Math.min(2048, Math.max(64, parseInt(String(req.query.size || '400'), 10) || 400));
+    let parsed: URL; try { parsed = new URL(link); } catch { return res.status(502).json({ error: 'Invalid thumbnail link' }); }
+    if (parsed.protocol !== 'https:' || !/(^|\.)googleusercontent\.com$/.test(parsed.hostname)) return res.status(502).json({ error: 'Invalid thumbnail host' });
     const url = link.replace(/=s\d+(-c)?$/, `=s${size}`);
     const headers = await oauth2Client.getRequestHeaders(url);
     const upstream = await fetch(url, { headers: headers as any });
     if (!upstream.ok) return res.status(502).json({ error: 'Thumbnail fetch failed' });
     const buf = Buffer.from(await upstream.arrayBuffer());
-    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'image/jpeg');
+    const ct = upstream.headers.get('content-type') || 'image/jpeg'; if(!ct.startsWith('image/')||buf.length>10*1024*1024) return res.status(502).json({error:'Invalid thumbnail'});
+    res.setHeader('Content-Type', ct);
+    res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cache-Control', 'private, max-age=86400');
     res.setHeader('Content-Length', String(buf.length));
     res.send(buf);
@@ -696,13 +650,6 @@ router.post('/:id/sync', requireAuth, async (req: AuthRequest, res) => {
   let driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
 
-  if (req.user!.id === 'demo-user-id') {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    driveRecord.used_space = (driveRecord.used_space || 0) + Math.floor(Math.random() * 10000000);
-    driveRecord.last_sync = new Date().toISOString();
-    driveRecord.status = 'healthy';
-    return res.json({ success: true, drive: driveRecord });
-  }
 
   if (driveRecord.provider !== 'google') {
     return res.status(400).json({ error: 'Unsupported provider' });
@@ -726,14 +673,14 @@ router.post('/:id/sync', requireAuth, async (req: AuthRequest, res) => {
     };
 
     const newCredentials = oauth2Client.credentials;
-    if (newCredentials.access_token) updateData.access_token = newCredentials.access_token;
-    if (newCredentials.refresh_token) updateData.refresh_token = newCredentials.refresh_token;
+    if (newCredentials.access_token) updateData.access_token = encryptToken(newCredentials.access_token);
+    if (newCredentials.refresh_token) updateData.refresh_token = encryptToken(newCredentials.refresh_token);
     if (newCredentials.expiry_date) updateData.expires_at = new Date(newCredentials.expiry_date).toISOString();
 
     await driveDoc.ref.update(updateData);
     driveRecord = { ...driveRecord, ...updateData };
 
-    res.json({ success: true, drive: driveRecord });
+    res.json({ success: true, drive: sanitizeDrive(driveRecord, driveDoc.id) });
   } catch (error: any) {
     await driveDoc.ref.update({ status: 'error' });
     if (isInvalidGrant(error)) return sendDriveError(res, error, driveDoc, 'Failed to sync drive');
@@ -749,33 +696,12 @@ router.get('/:id/files', requireAuth, async (req: AuthRequest, res) => {
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
 
-  const { folderId = 'root', pageToken, sortBy = 'name', sortDir = 'asc', filter = 'all' } = req.query;
+  const folderId = validDriveId(req.query.folderId || 'root') ? String(req.query.folderId || 'root') : 'root';
+  const pageToken = typeof req.query.pageToken==='string' && req.query.pageToken.length<500 ? req.query.pageToken : undefined;
+  const sortBy = ['name','date','size','type'].includes(String(req.query.sortBy)) ? String(req.query.sortBy) : 'name';
+  const sortDir = req.query.sortDir==='desc' ? 'desc' : 'asc';
+  const filter = ['all','images','videos','documents','audio','archives','other'].includes(String(req.query.filter)) ? String(req.query.filter) : 'all';
 
-  if (req.user!.id === 'demo-user-id') {
-    const mockFiles: any[] = [];
-    if (folderId === 'root') {
-      mockFiles.push(
-        { id: 'folder1', name: 'Work Documents', mimeType: 'application/vnd.google-apps.folder', modifiedTime: new Date().toISOString() },
-        { id: 'folder2', name: 'Family Photos', mimeType: 'application/vnd.google-apps.folder', modifiedTime: new Date().toISOString() },
-        { id: 'file1', name: 'Project_Proposal.pdf', mimeType: 'application/pdf', size: '1024000', modifiedTime: new Date().toISOString() },
-        { id: 'file2', name: 'Vacation.jpg', mimeType: 'image/jpeg', size: '5000000', modifiedTime: new Date().toISOString(), thumbnailLink: 'https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&q=80&w=200' },
-        { id: 'file3', name: 'Q4_Financials.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: '250000', modifiedTime: new Date().toISOString() }
-      );
-    } else {
-      mockFiles.push(
-        { id: `file-${folderId}-1`, name: `Inside_${folderId}_1.txt`, mimeType: 'text/plain', size: '5000', modifiedTime: new Date().toISOString() },
-        { id: `file-${folderId}-2`, name: `Inside_${folderId}_2.png`, mimeType: 'image/png', size: '200000', modifiedTime: new Date().toISOString(), thumbnailLink: 'https://images.unsplash.com/photo-1472214103451-9374bd1c798e?auto=format&fit=crop&q=80&w=200' }
-      );
-    }
-
-    mockFiles.sort((a, b) => {
-      if (a.mimeType.includes('folder') && !b.mimeType.includes('folder')) return -1;
-      if (!a.mimeType.includes('folder') && b.mimeType.includes('folder')) return 1;
-      return a.name.localeCompare(b.name) * (sortDir === 'asc' ? 1 : -1);
-    });
-
-    return res.json({ files: mockFiles, nextPageToken: null });
-  }
 
   if (driveRecord.provider !== 'google') return res.status(400).json({ error: 'Unsupported provider' });
 
