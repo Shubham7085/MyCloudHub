@@ -27,9 +27,9 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
   const bulkDelete = async () => {
     if (!selectedFiles.length || busy) return;
     const ok = await confirmDialog(
-      `Move ${selectedFiles.length} file${selectedFiles.length === 1 ? '' : 's'} (${formatSize(selectedSize)}) to trash?`,
-      'One copy of each file is kept. Deleted copies go to the Drive trash and can be restored.',
-      'Move to trash');
+      `Permanently delete ${selectedFiles.length} file${selectedFiles.length === 1 ? '' : 's'} (${formatSize(selectedSize)})?`,
+      'One copy of each file is kept. This is permanent — deleted copies cannot be restored.',
+      'Delete permanently');
     if (!ok) return;
     setBusy(true);
     const done = new Set<string>(); let failed = 0;
@@ -40,7 +40,7 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
     setSelected(new Set());
     if (done.size) onDeleted(done);
     notifyDone(failed ? 'Duplicates cleanup' : 'Duplicates removed',
-      `${done.size} duplicate${done.size === 1 ? '' : 's'} moved to trash (${formatSize(selectedSize)} freed)${failed ? `, ${failed} could not be deleted` : ''}.`,
+      `${done.size} duplicate${done.size === 1 ? '' : 's'} permanently deleted (${formatSize(selectedSize)} freed)${failed ? `, ${failed} could not be deleted` : ''}.`,
       failed ? 'error' : 'success', 'duplicates');
   };
 
@@ -101,13 +101,13 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
           </section>
         );
       })}
-      <p className="text-[11px] text-muted-foreground">Duplicate means the same name and size. Deleting moves the file to Drive trash, where it can be restored.</p>
+      <p className="text-[11px] text-muted-foreground">Duplicate means the same content (checksum) or the same name and size, across all drives. Deleting is permanent and cannot be undone.</p>
 
       {selected.size > 0 && (
         <div className="fixed left-1/2 -translate-x-1/2 bottom-24 md:bottom-8 z-40 glass rounded-full shadow-2xl px-4 py-2.5 flex items-center gap-3 max-w-[94vw]">
           <span className="text-sm font-bold whitespace-nowrap">{selected.size} selected • {formatSize(selectedSize)}</span>
           <Button size="sm" variant="destructive" className="gap-1.5 rounded-full" disabled={busy} onClick={bulkDelete}>
-            <Trash2 className="w-4 h-4" /> {busy ? 'Deleting…' : 'Delete to trash'}
+            <Trash2 className="w-4 h-4" /> {busy ? 'Deleting…' : 'Delete permanently'}
           </Button>
         </div>
       )}

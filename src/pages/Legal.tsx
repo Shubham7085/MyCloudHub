@@ -37,7 +37,7 @@ export function TermsPage() {
     <p>Last updated: 19 December 2026.</p>
     <p>MyCloudHub is provided as-is for personal cloud storage management. You are responsible for the files in your connected accounts and for keeping your login credentials safe.</p>
     <p>Do not use MyCloudHub to store or share unlawful content. We may suspend accounts that abuse the service or its connected providers.</p>
-    <p>Files remain in your own Google Drive; deleting a file in MyCloudHub moves it to that Drive's trash unless you permanently delete it. Keep your own backups of important files.</p>
+    <p>Files remain in your own Google Drive; deleting a file in MyCloudHub permanently deletes it from that Drive; it cannot be restored. Keep your own backups of important files.</p>
     <p>Contact: hello.mycloudhub@gmail.com</p>
   </>);
 }

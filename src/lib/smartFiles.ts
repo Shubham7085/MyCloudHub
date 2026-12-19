@@ -15,6 +15,7 @@ export interface SmartFile {
   webViewLink?: string;
   driveName?: string;
   driveId: string;
+  md5Checksum?: string;
   owners?: { displayName?: string; photoLink?: string }[];
 }
 
@@ -23,7 +24,7 @@ export type SmartCategoryKey = 'images' | 'videos' | 'documents' | 'audio' | 'la
 export const LARGE_FILE_BYTES = 100 * 1024 * 1024;
 
 export async function fetchAllDriveFiles(): Promise<SmartFile[]> {
-  const res = await fetch('/api/drives/all/all', { credentials: 'include' });
+  const res = await fetch('/api/drives/all/all', { credentials: 'include', cache: 'no-store' });
   if (!res.ok) throw new Error('Failed to load files');
   const data = await res.json();
   return (data.files || []) as SmartFile[];
@@ -37,20 +38,38 @@ export interface DuplicateGroup {
   files: SmartFile[];
 }
 
-// Duplicate = same file name (case-insensitive) AND same size,
-// across any connected drives. Used by tile count, category view
-// and Analytics so all three always agree.
+// Duplicate = same content (md5Checksum) OR same normalised name + size.
+// Union-find merges both signals so 4 copies never split into 2+2 groups
+// (e.g. "IMG.jpg", "IMG (1).jpg" on different drives).
+export function normalizeName(name: string): string {
+  return name.toLowerCase().trim()
+    .replace(/\s*\(\d+\)(?=\.[^.]+$|$)/, '')
+    .replace(/\s*-\s*copy(?=\.[^.]+$|$)/i, '')
+    .replace(/\s+copy(?=\.[^.]+$|$)/i, '')
+    .replace(/[_\s]+/g, ' ');
+}
 export function findDuplicateGroups(files: SmartFile[]): DuplicateGroup[] {
-  const byKey = new Map<string, SmartFile[]>();
-  files.filter(f => !isFolder(f.mimeType)).forEach(f => {
-    const key = `${f.name.toLowerCase()}|${f.size || ''}`;
-    byKey.set(key, [...(byKey.get(key) || []), f]);
+  const list = files.filter(f => !isFolder(f.mimeType) && f.size && f.size !== '0');
+  const parent = list.map((_, i) => i);
+  const find = (i: number): number => parent[i] === i ? i : (parent[i] = find(parent[i]));
+  const union = (a: number, b: number) => { parent[find(a)] = find(b); };
+  const byMd5 = new Map<string, number>(), byName = new Map<string, number>();
+  list.forEach((f, i) => {
+    if (f.md5Checksum) {
+      const k = `${f.md5Checksum}|${f.size}`;
+      if (byMd5.has(k)) union(i, byMd5.get(k)!); else byMd5.set(k, i);
+    }
+    const nk = `${normalizeName(f.name)}|${f.size}`;
+    if (byName.has(nk)) union(i, byName.get(nk)!); else byName.set(nk, i);
   });
-  return [...byKey.entries()]
-    .filter(([, list]) => list.length > 1)
-    .map(([key, list]) => {
-      const size = list[0].size ? parseInt(list[0].size, 10) : 0;
-      return { key, name: list[0].name, size, wasted: size * (list.length - 1), files: list };
+  const groups = new Map<number, SmartFile[]>();
+  list.forEach((f, i) => { const r = find(i); groups.set(r, [...(groups.get(r) || []), f]); });
+  return [...groups.values()]
+    .filter(g => g.length > 1)
+    .map(g => {
+      const size = parseInt(g[0].size || '0', 10) || 0;
+      const name = [...g].sort((a, b) => a.name.length - b.name.length)[0].name;
+      return { key: `${normalizeName(name)}|${size}|${g[0].md5Checksum || ''}`, name, size, wasted: size * (g.length - 1), files: g };
     })
     .sort((a, b) => b.wasted - a.wasted);
 }
@@ -67,8 +86,8 @@ export function filterByCategory(files: SmartFile[], category: SmartCategoryKey)
   }
 }
 
-// Existing backend delete endpoint — moves the file to Drive trash
-// (recoverable), never permanent. Caller must confirm with the user first.
+// Permanent delete (user's choice: no trash). Caller MUST confirm first —
+// this cannot be undone.
 export async function trashFile(file: SmartFile): Promise<boolean> {
   const res = await fetch(`/api/drives/${file.driveId}/files/${file.id}`, {
     method: 'DELETE',

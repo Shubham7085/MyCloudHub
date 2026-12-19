@@ -35,7 +35,7 @@ export function Analytics() {
   useEffect(() => { scanForDuplicates(); }, [scanForDuplicates]);
 
   const handleDelete = async (file: SmartFile) => {
-    if (!(await confirmDialog(`"${file.name}" — move to trash?`, 'You can restore it from the Drive trash.', 'Trash'))) return;
+    if (!(await confirmDialog(`Permanently delete "${file.name}"?`, 'This cannot be undone. The file will not go to trash.', 'Delete permanently'))) return;
     setDeletingId(`${file.driveId}-${file.id}`);
     try {
       if (await trashFile(file)) {

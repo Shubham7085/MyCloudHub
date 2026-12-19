@@ -258,7 +258,7 @@ export function Profile() {
                 <option value="">Auto — Drive with the most free space</option>
                 {drives.map(d => <option key={d.id} value={d.id}>{d.email} ({formatSize(Math.max(0, d.total_space - d.used_space))} free)</option>)}
               </select>
-              <p className="text-xs text-muted-foreground mt-1.5">Upload button se file isi Drive me jayegi.</p>
+              <p className="text-xs text-muted-foreground mt-1.5">Files uploaded with the Upload button will go to this Drive.</p>
             </div>
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium text-foreground flex items-center gap-2"><LayoutGrid className="w-4 h-4 text-blue-500" /> Default file view</span>
@@ -268,16 +268,6 @@ export function Profile() {
                     className={`px-4 py-1.5 rounded-full text-xs font-bold capitalize ${prefs.viewMode === v ? 'bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow' : 'text-muted-foreground'}`}>{v}</button>
                 ))}
               </div>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1.5"><Trash2 className="w-4 h-4 inline mr-1" />Trash auto-delete</label>
-              <select className={selectCls} value={prefs.trashAutoDeleteDays} onChange={e => prefs.setPrefs({ trashAutoDeleteDays: Number(e.target.value) })}>
-                <option value={0}>Never — I will delete it myself</option>
-                <option value={7}>Permanently delete trash after 7 days</option>
-                <option value={30}>Permanently delete trash after 30 days</option>
-                <option value={60}>Permanently delete trash after 60 days</option>
-              </select>
-              <p className="text-xs text-muted-foreground mt-1.5">Checked once a day when the app opens. Permanent deletion cannot be undone.</p>
             </div>
             <div className="flex items-start justify-between gap-3">
               <span className="text-sm font-medium text-foreground">

@@ -144,10 +144,10 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
 
             {isDeleting && (
               <div className="flex flex-col gap-4">
-                <p className="text-sm text-muted-foreground">Are you sure you want to delete this {file.mimeType.includes('folder') ? 'folder' : 'file'}? It will be moved to trash.</p>
+                <p className="text-sm text-muted-foreground">Permanently delete this {file.mimeType.includes('folder') ? 'folder and everything inside it' : 'file'}? This cannot be undone — it will not go to trash.</p>
                 <div className="flex justify-end gap-2">
                   <Button variant="ghost" onClick={() => setIsDeleting(false)}>Cancel</Button>
-                  <Button variant="destructive" onClick={handleDelete}>Confirm Delete</Button>
+                  <Button variant="destructive" onClick={handleDelete}>Delete permanently</Button>
                 </div>
               </div>
             )}

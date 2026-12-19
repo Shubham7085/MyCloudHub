@@ -451,14 +451,20 @@ router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
             return [];
         }
 
-        const response = await drive.files.list({
-          q,
-          orderBy,
-          fields: 'files(id, name, mimeType, size, modifiedTime, trashedTime, thumbnailLink, webViewLink, owners)',
-          pageSize: Math.min(200, Math.max(20, parseInt(String(req.query.limit||'100'),10)||100))
-        });
-
-        return (response.data.files || []).map(f => ({ ...f, driveName: driveRecord.name, driveId: driveRecord.id || doc.id }));
+        // Load ALL files (paginated) so duplicates/categories are complete
+        // and deleted copies cannot "reappear" as the next page surfaces.
+        const out: any[] = [];
+        let pageToken: string | undefined;
+        do {
+          const response = await drive.files.list({
+            q, orderBy, pageToken,
+            fields: 'nextPageToken, files(id, name, mimeType, size, modifiedTime, trashedTime, thumbnailLink, webViewLink, owners, md5Checksum)',
+            pageSize: 1000,
+          });
+          out.push(...(response.data.files || []));
+          pageToken = response.data.nextPageToken || undefined;
+        } while (pageToken && out.length < 20000);
+        return out.map(f => ({ ...f, driveName: driveRecord.name, driveId: driveRecord.id || doc.id }));
       } catch (err) {
         console.error(`Query failed for drive ${driveRecord.id}`, err);
         if (isInvalidGrant(err)) await doc.ref.update({ status: 'error' }).catch(() => {});
@@ -471,7 +477,8 @@ router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
 
     allFiles.sort((a, b) => new Date(b.modifiedTime).getTime() - new Date(a.modifiedTime).getTime());
 
-    res.json({ files: allFiles.slice(0, Math.min(500, Math.max(50, parseInt(String(req.query.limit||'200'),10)||200))) });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ files: allFiles });
   } catch (err) {
     console.error('Cross-drive query error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -528,10 +535,8 @@ router.delete('/:id/files/:fileId', requireAuth, async (req: AuthRequest, res) =
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
     const drive = google.drive({ version: 'v3', auth: oauth2Client });
 
-    await drive.files.update({
-      fileId: req.params.fileId,
-      requestBody: { trashed: true }
-    });
+    // Permanent delete by user's choice — no trash step.
+    await drive.files.delete({ fileId: req.params.fileId });
 
     res.json({ success: true });
   } catch (error: any) {
@@ -548,8 +553,6 @@ router.delete('/:id/files/:fileId/permanent', requireAuth, async (req: AuthReque
   try {
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
     const drive = google.drive({ version: 'v3', auth: oauth2Client });
-    const meta = await drive.files.get({ fileId: req.params.fileId, fields: 'trashed' });
-    if (!meta.data.trashed) return res.status(400).json({ error: 'Only trashed files can be permanently deleted' });
     await drive.files.delete({ fileId: req.params.fileId });
     res.json({ success: true });
   } catch (error: any) {
