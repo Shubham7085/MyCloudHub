@@ -89,7 +89,7 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
   });
 
   return (
-    <div className="h-[calc(100vh-4rem)] flex flex-col max-w-7xl mx-auto p-4 md:p-6 lg:p-8">
+    <div className="h-full min-h-0 w-full min-w-0 flex flex-col max-w-7xl mx-auto px-0 py-1 md:p-2 lg:p-4">
       <div className="flex items-center gap-3 mb-6">
         <BackButton />
         {icon}

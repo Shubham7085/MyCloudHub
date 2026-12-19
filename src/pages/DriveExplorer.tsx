@@ -321,7 +321,7 @@ export function DriveExplorer() {
   }
 
   return (
-    <div {...getRootProps()} className="h-[calc(100vh-4rem)] flex flex-col max-w-7xl mx-auto p-4 md:p-6 lg:p-8 relative">
+    <div {...getRootProps()} className="h-full min-h-0 w-full min-w-0 flex flex-col max-w-7xl mx-auto px-0 py-1 md:p-2 lg:p-4 relative">
       <input {...getInputProps()} />
       {isDragActive && (
         <div className="absolute inset-0 z-50 bg-primary/10 backdrop-blur-sm border-2 border-primary border-dashed rounded-xl flex items-center justify-center">
@@ -333,18 +333,18 @@ export function DriveExplorer() {
         </div>
       )}
       {/* Header & Controls */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 relative z-10">
-        <div>
+      <div className="flex w-full min-w-0 flex-col md:flex-row md:items-center justify-between gap-4 mb-5 relative z-10">
+        <div className="min-w-0 w-full md:w-auto">
           <div className="mb-3"><BackButton onBack={handleBack} /></div>
-          <div className="flex items-center text-sm text-muted-foreground mb-2 overflow-x-auto whitespace-nowrap scrollbar-hide">
+          <div className="flex max-w-full items-center text-sm text-muted-foreground mb-2 overflow-x-auto whitespace-nowrap scrollbar-hide">
             <Link to="/" className="hover:text-foreground transition-colors flex items-center gap-1.5">
               <HardDrive className="w-4 h-4" />
               Drives
             </Link>
             <ChevronRight className="w-4 h-4 mx-1 flex-shrink-0" />
-            <span className="flex items-center gap-2 text-foreground font-medium mr-1 border-r border-border pr-2 py-0.5">
+            <span className="flex min-w-0 items-center gap-2 text-foreground font-medium mr-1 border-r border-border pr-2 py-0.5">
               <Avatar src={drive.avatar_url} fallback={drive.name.charAt(0)} className="w-5 h-5" />
-              {drive.email}
+              <span className="max-w-[42vw] truncate sm:max-w-[220px]">{drive.email}</span>
             </span>
             
             {folderStack.map((folder, index) => (
@@ -361,10 +361,10 @@ export function DriveExplorer() {
               </div>
             ))}
           </div>
-          <h1 className="text-2xl font-bold text-foreground truncate">{currentFolder.name}</h1>
+          <h1 className="max-w-full text-2xl font-bold text-foreground truncate">{currentFolder.name}</h1>
         </div>
 
-        <div className="flex items-center gap-3 self-end md:self-auto">
+        <div className="flex w-full min-w-0 items-center gap-2 md:w-auto md:gap-3">
           {/* Filters */}
           <div className="hidden lg:flex bg-muted/50 rounded-lg p-1 border border-border/50">
             {(['all', 'images', 'videos', 'documents', 'audio', 'archives', 'other'] as const).map(f => (
@@ -378,8 +378,8 @@ export function DriveExplorer() {
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" className="gap-2" onClick={async () => {
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto md:flex-nowrap">
+            <Button size="sm" variant="outline" className="min-w-[7.5rem] flex-1 justify-center gap-2 whitespace-nowrap md:flex-none" onClick={async () => {
               const name = await promptDialog('New folder', 'Folder name');
               if (name) {
                 fetch(`/api/drives/${driveId}/folders`, {
@@ -397,7 +397,7 @@ export function DriveExplorer() {
               <Folder className="w-4 h-4" />
               New Folder
             </Button>
-            <div className="relative">
+            <div className="contents">
               <input 
                 ref={fileInputRef}
                 type="file" 
@@ -408,7 +408,7 @@ export function DriveExplorer() {
                   e.target.value = '';
                 }}
               />
-              <Button size="sm" variant="default" className="gap-2" onClick={() => fileInputRef.current?.click()}>
+              <Button size="sm" variant="default" className="min-w-[6.5rem] flex-1 justify-center gap-2 whitespace-nowrap md:flex-none" onClick={() => fileInputRef.current?.click()}>
                 <Upload className="w-4 h-4" />
                 Upload
               </Button>
@@ -432,11 +432,11 @@ export function DriveExplorer() {
                     useUploadStore.getState().addTasks([f], driveId, dest);
                   }
                 }} />
-              <Button size="sm" variant="outline" className="gap-2" onClick={() => folderInputRef.current?.click()}>
+              <Button size="sm" variant="outline" className="min-w-[6.5rem] flex-1 justify-center gap-2 whitespace-nowrap md:flex-none" onClick={() => folderInputRef.current?.click()}>
                 <Folder className="w-4 h-4" /> Folder
               </Button>
             </div>
-            <div className="flex items-center border border-border/50 rounded-lg p-1 bg-muted/50">
+            <div className="ml-auto flex shrink-0 items-center border border-border/50 rounded-lg p-1 bg-muted/50 md:ml-0">
               <Button 
                 variant="ghost" 
                 size="sm" 
@@ -520,7 +520,7 @@ export function DriveExplorer() {
         ) : (
           <div 
             className={viewMode === 'grid' 
-              ? "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 p-4 content-start relative"
+              ? "grid w-full min-w-0 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 px-0 pt-1 pb-4 content-start relative"
               : "relative w-full h-[64px]" /* Dummy height for relative container in list mode to let virtualizer work */
             }
             style={viewMode === 'list' ? { height: `${rowVirtualizer.getTotalSize()}px` } : {}}
@@ -531,7 +531,7 @@ export function DriveExplorer() {
                 return (
                   <div
                     key={file.id}
-                    className="absolute top-0 left-0 w-full px-2"
+                    className="absolute top-0 left-0 w-full px-0"
                     style={{
                       height: `${virtualRow.size}px`,
                       transform: `translateY(${virtualRow.start}px)`,
@@ -545,7 +545,7 @@ export function DriveExplorer() {
               displayFiles.map(file => (
                 <div 
                   key={file.id}
-                  className={`group relative flex flex-col glass rounded-[1.4rem] overflow-hidden cursor-pointer active:scale-[0.98] transition-all duration-200 select-none ${selected.has(file.id) ? 'ring-2 ring-violet-500' : ''}`}
+                  className={`group relative flex min-w-0 flex-col glass rounded-[1.4rem] overflow-hidden cursor-pointer active:scale-[0.98] transition-all duration-200 select-none ${selected.has(file.id) ? 'ring-2 ring-violet-500' : ''}`}
                   onClick={() => handleFileClick(file)}
                   onContextMenu={(e) => { e.preventDefault(); toggleSelect(file.id); }}
                 >
@@ -571,8 +571,8 @@ export function DriveExplorer() {
                         <MoreVertical className="w-4 h-4" />
                       </Button>
                     </div>
-                    <div className="flex items-center justify-between text-xs text-muted-foreground">
-                      <span>{formatDate(file.modifiedTime)}</span>
+                    <div className="flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <span className="truncate">{formatDate(file.modifiedTime)}</span>
                       {!isFolder(file.mimeType) && <span>{formatSize(file.size)}</span>}
                     </div>
                   </div>
