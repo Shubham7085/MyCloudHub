@@ -257,12 +257,10 @@ export function DriveExplorer() {
 
   const onDrop = useCallback((acceptedFiles: File[]) => {
     if (!driveId) return;
-    acceptedFiles.forEach(file => {
-      useUploadStore.getState().addTask(file, driveId, currentFolder.id);
-    });
+    useUploadStore.getState().addTasks(acceptedFiles, driveId, currentFolder.id);
   }, [driveId, currentFolder.id]);
 
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({ onDrop, noClick: true } as any);
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({ onDrop, noClick: true, maxFiles: 1000 } as any);
 
   if (!drive) {
     return (
@@ -356,10 +354,7 @@ export function DriveExplorer() {
                 className="hidden" 
                 multiple
                 onChange={(e) => {
-                  const files = Array.from(e.target.files || []) as File[];
-                  files.forEach(file => {
-                    useUploadStore.getState().addTask(file, driveId!, currentFolder.id);
-                  });
+                  useUploadStore.getState().addTasks(Array.from(e.target.files || []) as File[], driveId!, currentFolder.id);
                   e.target.value = '';
                 }}
               />

@@ -54,12 +54,12 @@ export function UploadManager() {
             className="glass-strong rounded-[1.6rem] w-[19rem] max-w-[calc(100vw-2rem)] p-3.5 max-h-[55vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-2">
               <p className="text-sm font-extrabold text-foreground">
-                {errors.length ? 'Upload problem' : allDone ? 'Upload complete' : `Uploading ${active.length} file${active.length === 1 ? '' : 's'}`}
+                {errors.length ? 'Upload problem' : allDone ? 'Upload complete' : `Uploading ${completed.length}/${visible.length} files${tasks.some(x => x.status === 'pending') ? ` · ${tasks.filter(x => x.status === 'pending').length} queue me` : ''}`}
               </p>
               <button aria-label="Close upload details" onClick={() => setExpanded(false)} className="w-7 h-7 rounded-full bg-white/50 dark:bg-white/10 flex items-center justify-center"><X className="w-4 h-4" /></button>
             </div>
             <div className="space-y-2">
-              {visible.map(task => (
+              {visible.slice(0, 50).map(task => (
                 <div key={task.id} className="rounded-2xl bg-white/45 dark:bg-white/5 border border-white/50 dark:border-white/10 p-2.5">
                   <div className="flex items-start gap-2">
                     <p className="flex-1 min-w-0 text-[13px] font-bold leading-snug break-all line-clamp-2" title={task.file.name}>{task.file.name}</p>
@@ -83,6 +83,7 @@ export function UploadManager() {
                 </div>
               ))}
             </div>
+            {visible.length > 50 && <p className="mt-2 text-[11px] font-bold text-muted-foreground">+{visible.length - 50} aur files queue me hain</p>}
             {!allDone && speed > 0 && (
               <p className="mt-2.5 text-[11px] font-bold text-blue-600">{formatSize(speed)}/s · {fmtTime(eta)} · {formatSize(uploadedBytes)} of {formatSize(totalBytes)}</p>
             )}

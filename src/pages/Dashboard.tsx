@@ -86,7 +86,7 @@ export function Dashboard() {
   const handleUploadClick = () => { if (requireADrive()) fileInputRef.current?.click(); };
   const handleFilesSelected = (e: import('react').ChangeEvent<HTMLInputElement>) => {
     const driveId = requireADrive(); if (!driveId) return;
-    (Array.from(e.target.files || []) as File[]).forEach(file => useUploadStore.getState().addTask(file, driveId, 'root'));
+    useUploadStore.getState().addTasks(Array.from(e.target.files || []) as File[], driveId, 'root');
     e.target.value = '';
   };
   const handleRecentFileClick = (file: DriveFile) => {

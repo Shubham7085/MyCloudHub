@@ -57,10 +57,7 @@ export function MainLayout() {
     const driveId = (prefId && drives.some(d => d.id === prefId)) ? prefId
       : [...drives].sort((a,b)=>((b.total_space||0)-(b.used_space||0))-((a.total_space||0)-(a.used_space||0)))[0]?.id;
     if (!driveId) return;
-    const files = Array.from(e.target.files || []) as File[];
-    files.forEach(file => {
-      useUploadStore.getState().addTask(file, driveId, 'root');
-    });
+    useUploadStore.getState().addTasks(Array.from(e.target.files || []) as File[], driveId, 'root');
     e.target.value = '';
   };
 

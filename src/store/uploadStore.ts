@@ -1,4 +1,8 @@
 import { create } from 'zustand';
+import { toast } from './toastStore';
+
+export const MAX_UPLOAD_FILES = 1000;
+export const UPLOAD_CONCURRENCY = 4;
 
 export interface UploadTask {
   id: string;
@@ -20,6 +24,8 @@ export interface UploadTask {
 interface UploadState {
   tasks: UploadTask[];
   addTask: (file: File, driveId: string, folderId: string) => void;
+  addTasks: (files: File[], driveId: string, folderId: string) => { added: number; skipped: number };
+  pumpQueue: () => void;
   removeTask: (id: string) => void;
   pauseTask: (id: string) => void;
   resumeTask: (id: string) => void;
@@ -32,21 +38,29 @@ interface UploadState {
 export const useUploadStore = create<UploadState>((set, get) => ({
   tasks: [],
 
-  addTask: (file, driveId, folderId) => {
-    const newTask: UploadTask = {
-      id: crypto.randomUUID(),
-      file,
-      driveId,
-      folderId,
-      progress: 0,
-      status: 'pending',
-      uploadedBytes: 0,
-      totalBytes: file.size,
-    };
-    set(state => ({ tasks: [...state.tasks, newTask] }));
-    
-    // Automatically start upload
-    get().resumeTask(newTask.id);
+  addTask: (file, driveId, folderId) => { get().addTasks([file], driveId, folderId); },
+
+  addTasks: (files, driveId, folderId) => {
+    const accepted = files.slice(0, MAX_UPLOAD_FILES);
+    const skipped = files.length - accepted.length;
+    if (skipped > 0) toast(`Ek baar me max ${MAX_UPLOAD_FILES} files upload hongi. ${skipped} file${skipped === 1 ? '' : 's'} chhod di gayi — baad me dobara select karein.`, 'error');
+    if (!accepted.length) return { added: 0, skipped };
+    const newTasks: UploadTask[] = accepted.map(file => ({
+      id: crypto.randomUUID(), file, driveId, folderId,
+      progress: 0, status: 'pending', uploadedBytes: 0, totalBytes: file.size,
+    }));
+    set(state => ({ tasks: [...state.tasks, ...newTasks] }));
+    if (accepted.length > UPLOAD_CONCURRENCY) toast(`${accepted.length} files queue me lag gayi — ${UPLOAD_CONCURRENCY}-${UPLOAD_CONCURRENCY} karke upload hongi.`, 'info');
+    get().pumpQueue();
+    return { added: accepted.length, skipped };
+  },
+
+  pumpQueue: () => {
+    const tasks = get().tasks;
+    const uploading = tasks.filter(t => t.status === 'uploading').length;
+    const slots = UPLOAD_CONCURRENCY - uploading;
+    if (slots <= 0) return;
+    tasks.filter(t => t.status === 'pending').slice(0, slots).forEach(t => { void get().resumeTask(t.id); });
   },
 
   removeTask: (id) => {
@@ -62,12 +76,17 @@ export const useUploadStore = create<UploadState>((set, get) => ({
       set(state => ({
         tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'paused' } : t)
       }));
+      get().pumpQueue();
     }
   },
 
   resumeTask: async (id) => {
     const task = get().tasks.find(t => t.id === id);
     if (task && (task.status === 'paused' || task.status === 'pending' || task.status === 'error')) {
+      if (get().tasks.filter(t => t.status === 'uploading').length >= UPLOAD_CONCURRENCY) {
+        set(state => ({ tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'pending' } : t) }));
+        return;
+      }
       set(state => ({
         tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'uploading' } : t)
       }));
@@ -158,6 +177,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
       set(state => ({
         tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'canceled' } : t)
       }));
+      get().pumpQueue();
     }
   },
 
@@ -171,7 +191,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
     set(state => ({
       tasks: state.tasks.map(t => {
         if (t.id === id) {
-          const progress = Math.round((uploadedBytes / t.totalBytes) * 100);
+          const progress = t.totalBytes > 0 ? Math.min(100, Math.round((uploadedBytes / t.totalBytes) * 100)) : 100;
           const now = Date.now();
           const elapsed = (now - (t.startTime || now)) / 1000;
           let speed = t.speed;
@@ -193,5 +213,6 @@ export const useUploadStore = create<UploadState>((set, get) => ({
     set(state => ({
       tasks: state.tasks.map(t => t.id === id ? { ...t, status, error } : t)
     }));
+    if (status === 'completed' || status === 'error' || status === 'canceled') get().pumpQueue();
   }
 }));
