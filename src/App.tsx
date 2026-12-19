@@ -7,18 +7,18 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { MainLayout } from './components/layout/MainLayout';
 import { AuthLayout } from './components/layout/AuthLayout';
 import { ProtectedRoute } from './components/layout/ProtectedRoute';
-import { Dashboard } from './pages/Dashboard';
-import { Login } from './pages/auth/Login';
-import { Register } from './pages/auth/Register';
-import { ForgotPassword } from './pages/auth/ForgotPassword';
-import { DriveExplorer } from './pages/DriveExplorer';
-import { Profile } from './pages/Profile';
-import { Analytics } from './pages/Analytics';
-import { CrossDriveView } from './pages/CrossDriveView';
-import { ConnectedDrives } from './pages/ConnectedDrives';
+const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
+const Login = lazy(() => import('./pages/auth/Login').then(m => ({ default: m.Login })));
+const Register = lazy(() => import('./pages/auth/Register').then(m => ({ default: m.Register })));
+const ForgotPassword = lazy(() => import('./pages/auth/ForgotPassword').then(m => ({ default: m.ForgotPassword })));
+const DriveExplorer = lazy(() => import('./pages/DriveExplorer').then(m => ({ default: m.DriveExplorer })));
+const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
+const Analytics = lazy(() => import('./pages/Analytics').then(m => ({ default: m.Analytics })));
+const CrossDriveView = lazy(() => import('./pages/CrossDriveView').then(m => ({ default: m.CrossDriveView })));
+const ConnectedDrives = lazy(() => import('./pages/ConnectedDrives').then(m => ({ default: m.ConnectedDrives })));
 import { ThemeProvider } from './components/ThemeProvider';
 import { UploadManager } from './components/dashboard/UploadManager';
-import { useEffect } from 'react';
+import { useEffect, lazy, Suspense } from 'react';
 import { useAuthStore } from './store/authStore';
 import { Cloud } from 'lucide-react';
 
@@ -41,6 +41,7 @@ function AppContent() {
 
   return (
     <BrowserRouter>
+      <Suspense fallback={<div className="h-screen flex items-center justify-center text-muted-foreground font-medium animate-pulse">Loading MyCloudHub…</div>}>
       <Routes>
         {/* Auth Routes */}
         <Route element={<AuthLayout />}>
@@ -68,6 +69,7 @@ function AppContent() {
           </Route>
         </Route>
       </Routes>
+      </Suspense>
       <UploadManager />
     </BrowserRouter>
   );

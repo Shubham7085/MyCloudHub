@@ -31,23 +31,23 @@
 
 @layer base {
   :root {
-    --background: #fafafa;
-    --foreground: #09090b;
+    --background: #f5f7ff;
+    --foreground: #101c44;
     --sidebar-background: #ffffff;
     --sidebar-foreground: #09090b;
-    --sidebar-border: #e4e4e7;
+    --sidebar-border: #e3e8f8;
     
     --card-bg: #ffffff;
     --card-foreground: #09090b;
-    --card-border: #e4e4e7;
+    --card-border: #e3e8f8;
     
-    --muted: #f4f4f5;
-    --muted-foreground: #71717a;
+    --muted: #eef1fb;
+    --muted-foreground: #6b7699;
     
-    --primary: #18181b;
+    --primary: #4f46e5;
     --primary-foreground: #fafafa;
     
-    --border: #e4e4e7;
+    --border: #e3e8f8;
   }
   .dark {
     --background: #09090b;

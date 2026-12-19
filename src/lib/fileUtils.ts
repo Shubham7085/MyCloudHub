@@ -2,8 +2,11 @@ import { Folder, File as FileIcon, ImageIcon, Video, Music, Archive, FileText } 
 import React from 'react';
 
 export const formatSize = (bytesStr?: string | number) => {
-  if (!bytesStr) return '--';
+  if (bytesStr === undefined || bytesStr === null || bytesStr === '') return '--';
   const bytes = typeof bytesStr === 'string' ? parseInt(bytesStr, 10) : bytesStr;
+  if (!bytes) return '0 B';
+  const tb = bytes / (1024 * 1024 * 1024 * 1024);
+  if (tb >= 1) return `${tb.toFixed(tb >= 10 ? 0 : 1)} TB`;
   const gb = bytes / (1024 * 1024 * 1024);
   if (gb >= 1) return `${gb.toFixed(1)} GB`;
   const mb = bytes / (1024 * 1024);

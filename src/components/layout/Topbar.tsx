@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Menu, Search, Moon, Sun, Bell } from 'lucide-react';
+import { Menu, Search, Moon, Sun, Bell, Cloud } from 'lucide-react';
 import { useThemeStore } from '../../store/themeStore';
 import { useAuthStore } from '../../store/authStore';
 import { Input } from '../ui/Input';
@@ -41,13 +41,17 @@ export function Topbar({ setSidebarOpen }: TopbarProps) {
             <Menu className="w-5 h-5" />
           </Button>
           
+          <Link to="/" className="flex md:hidden items-center gap-2 font-extrabold text-lg tracking-tight">
+            <span className="bg-gradient-to-br from-blue-600 to-violet-600 text-white p-1.5 rounded-xl shadow-md shadow-indigo-500/30"><Cloud className="w-5 h-5" /></span>
+            My<span className="text-blue-600 -ml-2">CloudHub</span>
+          </Link>
           <div className="hidden md:block max-w-md w-full" onClick={() => setSearchOpen(true)}>
             <div className="relative cursor-pointer group">
               <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                 <Search className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors" />
               </div>
               <div className="block w-full pl-10 pr-3 py-2 border border-border/50 rounded-lg leading-5 bg-muted/50 text-muted-foreground sm:text-sm transition-colors group-hover:bg-muted group-hover:border-border/80">
-                Search across all drives... (Cmd+K)
+                Search files, folders...
               </div>
             </div>
           </div>

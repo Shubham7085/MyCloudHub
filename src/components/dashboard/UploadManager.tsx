@@ -20,10 +20,10 @@ export function UploadManager() {
   const progressTasks = tasks.filter(t => t.status === 'uploading' || t.status === 'pending');
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 w-80 md:w-96 shadow-xl rounded-xl bg-card border border-border flex flex-col overflow-hidden">
+    <div className="fixed bottom-24 md:bottom-24 right-4 left-4 sm:left-auto z-50 sm:w-96 shadow-2xl shadow-indigo-500/20 rounded-[1.75rem] bg-gradient-to-br from-blue-100 via-indigo-50 to-violet-100 dark:from-indigo-950 dark:via-card dark:to-violet-950 border border-indigo-200/60 dark:border-border flex flex-col overflow-hidden">
       {/* Header */}
       <div 
-        className="flex items-center justify-between p-3 bg-muted/50 border-b border-border cursor-pointer"
+        className="flex items-center justify-between px-4 py-3 cursor-pointer"
         onClick={() => setIsMinimized(!isMinimized)}
       >
         <div className="flex items-center gap-2">
@@ -83,7 +83,7 @@ export function UploadManager() {
               };
 
               return (
-              <div key={task.id} className="flex flex-col p-2 bg-background rounded-lg border border-border/50 text-sm">
+              <div key={task.id} className="flex flex-col p-3 bg-white/70 dark:bg-background/70 backdrop-blur rounded-2xl border border-white/60 dark:border-border/50 text-sm">
                 <div className="flex items-start justify-between gap-2 mb-1">
                   <div className="font-medium truncate flex-1" title={task.file.name}>
                     {task.file.name}
@@ -116,9 +116,9 @@ export function UploadManager() {
                 {task.status !== 'completed' && task.status !== 'canceled' && (
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center gap-2">
-                      <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
+                      <div className="flex-1 h-2 bg-white dark:bg-muted rounded-full overflow-hidden">
                         <div 
-                          className="h-full bg-primary transition-all duration-300"
+                          className="h-full bg-gradient-to-r from-blue-600 to-violet-600 rounded-full transition-all duration-300"
                           style={{ width: `${task.progress}%` }}
                         />
                       </div>
