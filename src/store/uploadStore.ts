@@ -84,7 +84,6 @@ export const useUploadStore = create<UploadState>((set, get) => ({
     if (!get().tasks.some(t => t.status === 'pending' || t.status === 'uploading' || t.status === 'paused')) batchIds = new Set();
     newTasks.forEach(t => batchIds.add(t.id));
     set(state => ({ tasks: [...state.tasks, ...newTasks] }));
-    if (accepted.length > UPLOAD_CONCURRENCY) toast(`${accepted.length} files queued — ${UPLOAD_CONCURRENCY} will upload at a time.`, 'info');
     get().pumpQueue();
     reportUploadProgress(get().tasks, true);
     return { added: accepted.length, skipped };
@@ -268,25 +267,23 @@ export const useUploadStore = create<UploadState>((set, get) => ({
       tasks: state.tasks.map(t => t.id === id ? { ...t, status, error } : t)
     }));
     if (status === 'completed' || status === 'error' || status === 'canceled') get().pumpQueue();
-    // Notifications: toast per file; one system notification when the whole
-    // queue finishes (avoids spamming for large batches). Failures notify at once.
+    // No per-file toasts (they stacked up on large batches). The compact
+    // upload widget + ongoing progress notification show live status, and
+    // one summary toast/notification fires when the whole batch finishes.
     if (t0 && !wasFinal && (status === 'completed' || status === 'error')) {
       const tasks = get().tasks;
       const active = tasks.filter(t => t.status === 'pending' || t.status === 'uploading' || t.status === 'paused').length;
       const done = tasks.filter(t => batchIds.has(t.id) && t.status === 'completed').length;
       const failed = tasks.filter(t => batchIds.has(t.id) && t.status === 'error').length;
-      if (status === 'error') {
-        notifyDone('Upload failed', `Upload failed: ${t0.file.name}${error ? ` — ${error}` : ''}`, 'error', `up-${id}`);
-        if (active > 0) reportUploadProgress(tasks, true);
-      } else if (active === 0) {
+      if (active > 0) {
+        reportUploadProgress(tasks, true);
+      } else {
         const body = done === 1 && failed === 0 ? `Upload complete: ${t0.file.name}`
+          : failed > 0 && done === 0 ? `Upload failed: ${failed} file${failed === 1 ? '' : 's'} could not be uploaded.`
           : `Uploads finished: ${done} uploaded${failed ? `, ${failed} failed` : ''}.`;
         notifyDone(failed ? 'Uploads finished' : 'Upload complete', body, failed ? 'error' : 'success', 'uploads');
-      } else {
-        toast(`Uploaded: ${t0.file.name} (${done} done, ${active} remaining)`, 'success');
-        reportUploadProgress(tasks, true);
+        clearProgress('uploads');
       }
-      if (active === 0) clearProgress('uploads');
     }
   }
 }));

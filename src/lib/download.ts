@@ -1,7 +1,19 @@
-import { toast } from '../store/toastStore';
 import { notifyDone, notifyProgress, notifySystem, clearProgress, fmtBytes, fmtEta } from './notify';
 
 const BLOB_LIMIT = 200 * 1024 * 1024; // above this, hand off to the browser directly
+
+// Batch tracking: no per-file toasts. Progress goes to the ongoing
+// notification; one summary toast fires when the last download finishes.
+let dlActive = 0, dlDone = 0, dlFailed = 0, dlLastName = '';
+function dlFinish(ok: boolean, label: string) {
+  dlActive--; if (ok) dlDone++; else dlFailed++; dlLastName = label;
+  if (dlActive > 0) return;
+  const body = dlDone === 1 && dlFailed === 0 ? `Download complete: ${dlLastName}`
+    : dlDone === 0 ? `Download failed: ${dlFailed} file${dlFailed === 1 ? '' : 's'} could not be downloaded.`
+    : `Downloads finished: ${dlDone} downloaded${dlFailed ? `, ${dlFailed} failed` : ''}.`;
+  notifyDone(dlFailed ? 'Downloads finished' : 'Download complete', body, dlFailed ? 'error' : 'success', 'downloads');
+  dlDone = 0; dlFailed = 0;
+}
 
 // Downloads through fetch so we can report progress and a real completion
 // notification. Very large files go straight to the browser (no memory copy)
@@ -9,12 +21,11 @@ const BLOB_LIMIT = 200 * 1024 * 1024; // above this, hand off to the browser dir
 export async function downloadWithNotification(url: string, name: string, sizeBytes?: number, init?: RequestInit) {
   const label = name || 'file';
   if (sizeBytes && sizeBytes > BLOB_LIMIT && !init) {
-    toast(`Download started: ${label}`, 'info');
     void notifySystem(`Downloading ${label}`, `Download started: ${label} (${fmtBytes(sizeBytes)}) — progress is shown by the browser for large files.`, `dl-${label}`);
     window.open(url, '_blank');
     return;
   }
-  toast(`Downloading ${label}…`, 'info');
+  dlActive++;
   notifyProgress(`dl-${label}`, `Downloading ${label}`, sizeBytes ? `0% · 0 B of ${fmtBytes(sizeBytes)}` : 'Starting…', 0, true);
   const startedAt = Date.now();
   try {
@@ -62,9 +73,9 @@ export async function downloadWithNotification(url: string, name: string, sizeBy
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     clearProgress(`dl-${label}`);
-    notifyDone('Download complete', `Download complete: ${label}`, 'success', `dl-${label}`);
+    dlFinish(true, label);
   } catch (err: any) {
     clearProgress(`dl-${label}`);
-    notifyDone('Download failed', `Download failed: ${label}${err?.message ? ` — ${err.message}` : ''}`, 'error', `dl-${label}`);
+    dlFinish(false, label);
   }
 }
