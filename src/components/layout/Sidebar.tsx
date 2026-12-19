@@ -7,7 +7,8 @@ import {
   Trash2, 
   Settings, 
   Activity, 
-  HardDrive
+  HardDrive,
+  Lock
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { Logo } from '../ui/Logo';
@@ -27,6 +28,7 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
     { icon: HardDrive, label: 'Connected Drives', path: '/drives' },
     { icon: Activity, label: 'Analytics', path: '/analytics' },
     { icon: Trash2, label: 'Trash', path: '/trash' },
+    { icon: Lock, label: 'Private Vault', path: '/vault' },
   ];
 
   return (
@@ -93,7 +95,7 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
             <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Settings</h3>
           </div>
 
-          {[navItems[6], { icon: Settings, label: 'Settings', path: '/settings' }].map((item) => (
+          {[navItems[6], navItems[7], { icon: Settings, label: 'Settings', path: '/settings' }].map((item) => (
             <NavLink
               key={item.path}
               to={item.path}

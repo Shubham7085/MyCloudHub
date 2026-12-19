@@ -37,8 +37,10 @@ const PrivacyPage = lazyPage(() => import('./pages/Legal').then(m => ({ default:
 const TermsPage = lazyPage(() => import('./pages/Legal').then(m => ({ default: m.TermsPage })));
 const AboutPage = lazyPage(() => import('./pages/Legal').then(m => ({ default: m.AboutPage })));
 const SharePage = lazyPage(() => import('./pages/SharePage').then(m => ({ default: m.SharePage })));
+const Vault = lazyPage(() => import('./pages/Vault').then(m => ({ default: m.Vault })));
 import { ThemeProvider } from './components/ThemeProvider';
 import { UploadManager } from './components/dashboard/UploadManager';
+import { startAutoBackupRunner } from './lib/autoBackup';
 import { useEffect, lazy, Suspense } from 'react';
 import { useAuthStore } from './store/authStore';
 import { Cloud } from 'lucide-react';
@@ -50,6 +52,9 @@ function AppContent() {
   useEffect(() => {
     checkAuth();
   }, [checkAuth]);
+
+  // Auto photo backup: periodic scan while the app is open.
+  useEffect(() => startAutoBackupRunner(), []);
 
   if (isLoading && !['/privacy','/terms','/about'].includes(window.location.pathname) && !window.location.pathname.startsWith('/s/')) {
     return (
@@ -92,6 +97,7 @@ function AppContent() {
             <Route path="/analytics" element={<Analytics />} />
             <Route path="/category/:type" element={<CategoryView />} />
             <Route path="/trash" element={<CrossDriveView mode="trash" />} />
+            <Route path="/vault" element={<Vault />} />
             <Route path="/settings" element={<Navigate to="/profile" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

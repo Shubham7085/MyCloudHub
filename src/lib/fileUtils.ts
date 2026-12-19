@@ -71,12 +71,12 @@ export const getRecentFileType = (mimeType?: string): 'folder' | 'document' | 'i
 // stream bytes of those formats cannot be decoded by browsers.
 export const needsThumbPreview = (mimeType?: string, name?: string) =>
   /heic|heif|tiff/i.test(mimeType || '') || /\.(heic|heif|tif|tiff)$/i.test(name || '');
-export const driveThumbUrl = (driveId?: string, fileId?: string, size = 400) =>
-  driveId && fileId ? `/api/drives/${driveId}/files/${fileId}/thumbnail?size=${size}` : undefined;
+export const driveThumbUrl = (driveId?: string, fileId?: string, size = 400, vaultToken?: string) =>
+  driveId && fileId ? `/api/drives/${driveId}/files/${fileId}/thumbnail?size=${size}${vaultToken ? `&vt=${encodeURIComponent(vaultToken)}` : ''}` : undefined;
 // Fast path: load Google's thumbnail CDN directly from the browser (no
 // server proxy hop). Proxy only for HEIC/HEIF/TIFF or missing thumbnailLink.
-export const directThumbUrl = (f: {thumbnailLink?: string; driveId?: string; id: string; mimeType?: string; name?: string}, size = 400) => {
+export const directThumbUrl = (f: {thumbnailLink?: string; driveId?: string; id: string; mimeType?: string; name?: string; vaultToken?: string}, size = 400) => {
   if (!needsThumbPreview(f.mimeType, f.name) && f.thumbnailLink)
     return f.thumbnailLink.replace(/=s\d+(-c)?$/, `=s${size}`);
-  return driveThumbUrl(f.driveId, f.id, size) || f.thumbnailLink?.replace(/=s\d+(-c)?$/, `=s${size}`);
+  return driveThumbUrl(f.driveId, f.id, size, f.vaultToken) || f.thumbnailLink?.replace(/=s\d+(-c)?$/, `=s${size}`);
 };

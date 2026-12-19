@@ -33,6 +33,7 @@ export function FileListItem({ file, driveId, onClick, onActions, selected, sele
           {isFolder(file.mimeType) ? 'Folder' : formatSize(file.size)}
           {file.modifiedTime ? ` · ${formatDate(file.modifiedTime)}` : ''}
           {file.driveName ? ` · ${file.driveName}` : ''}
+          {file.trashedTime ? ` · ${Math.max(0, 30 - Math.floor((Date.now() - new Date(file.trashedTime).getTime()) / 86400000))} days left in trash` : ''}
         </p>
       </div>
       <button aria-label="File actions" onClick={(e) => { e.stopPropagation(); onActions(); }}

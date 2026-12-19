@@ -86,7 +86,7 @@ export function filterByCategory(files: SmartFile[], category: SmartCategoryKey)
   }
 }
 
-// Permanent delete (user's choice: no trash). Caller MUST confirm first —
+// Move to trash (restorable for 30 days). Caller MUST confirm first —
 // this cannot be undone.
 export async function trashFile(file: SmartFile): Promise<boolean> {
   const res = await fetch(`/api/drives/${file.driveId}/files/${file.id}`, {

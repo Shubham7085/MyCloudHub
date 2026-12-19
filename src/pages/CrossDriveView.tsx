@@ -15,6 +15,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { FileFilterBar } from '../components/dashboard/FileFilterBar';
 import { applyFileFilters, defaultFilters, FileFilterState } from '../lib/fileFilters';
 import { X as CloseIcon } from 'lucide-react';
+import { toast, confirmDialog } from '../store/toastStore';
 
 interface CrossDriveViewProps {
   mode: 'recent' | 'starred' | 'trash' | 'shared' | 'all';
@@ -93,7 +94,23 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
         <BackButton />
         {icon}
         <h1 className="text-2xl font-bold text-foreground">{title}</h1>
+        {mode === 'trash' && files.length > 0 && (
+          <Button variant="destructive" size="sm" className="ml-auto rounded-full" onClick={async () => {
+            if (!(await confirmDialog('Empty trash?', 'Every file in trash on all connected drives will be deleted permanently. This cannot be undone.', 'Empty trash'))) return;
+            const driveIds = [...new Set(files.map((f: any) => f.driveId).filter(Boolean))];
+            let ok = true;
+            for (const dId of driveIds) {
+              const r = await fetch(`/api/drives/${dId}/trash/empty`, { method: 'POST', credentials: 'include' });
+              if (!r.ok) ok = false;
+            }
+            if (ok) { setFiles([]); toast('Trash emptied.', 'success'); }
+            else { toast('Some drives could not empty trash. Please try again.', 'error'); fetchFiles(); }
+          }}>Empty trash</Button>
+        )}
       </div>
+      {mode === 'trash' && (
+        <p className="text-sm text-muted-foreground -mt-3 mb-4 ml-1">Files stay in trash for 30 days, then Google deletes them permanently. Restore anything you still need.</p>
+      )}
 
       {/* Main Content Area */}
       <div className="flex items-start gap-2 mb-3">
@@ -143,7 +160,7 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
                           <MoreVertical className="w-4 h-4" />
                         </button>
                       </div>
-                      <p className="text-[11px] text-muted-foreground mt-1">{formatSize(file.size)} · {formatDate(file.modifiedTime)}</p>
+                      <p className="text-[11px] text-muted-foreground mt-1">{formatSize(file.size)} · {formatDate(file.modifiedTime)}{file.trashedTime ? ` · ${Math.max(0, 30 - Math.floor((Date.now() - new Date(file.trashedTime).getTime()) / 86400000))} days left` : ''}</p>
                     </div>
                   </div>
                 ))}
@@ -176,7 +193,19 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
         }}
         onDelete={async (fileId) => {
           const res = await fetch(`/api/drives/${selectedActionFile?.driveId}/files/${fileId}`, { method: 'DELETE', credentials: 'include' });
-          if (res.ok) setFiles(prev => prev.filter(f => !(f.id === fileId && f.driveId === selectedActionFile?.driveId)));
+          if (res.ok) { setFiles(prev => prev.filter(f => !(f.id === fileId && f.driveId === selectedActionFile?.driveId))); toast('Moved to trash. Restore it within 30 days.', 'success'); }
+          else toast('Could not move to trash. Please try again.', 'error');
+        }}
+        inTrash={mode === 'trash'}
+        onRestore={async (fileId) => {
+          const res = await fetch(`/api/drives/${selectedActionFile?.driveId}/files/${fileId}/restore`, { method: 'POST', credentials: 'include' });
+          if (res.ok) { setFiles(prev => prev.filter(f => !(f.id === fileId && f.driveId === selectedActionFile?.driveId))); toast('Restored.', 'success'); }
+          else toast('Could not restore. Please try again.', 'error');
+        }}
+        onPermanentDelete={async (fileId) => {
+          const res = await fetch(`/api/drives/${selectedActionFile?.driveId}/files/${fileId}?permanent=1`, { method: 'DELETE', credentials: 'include' });
+          if (res.ok) { setFiles(prev => prev.filter(f => !(f.id === fileId && f.driveId === selectedActionFile?.driveId))); toast('Deleted permanently.', 'success'); }
+          else toast('Could not delete. Please try again.', 'error');
         }}
       />
 

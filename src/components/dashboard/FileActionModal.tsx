@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Trash2, Edit2, Download, Link as LinkIcon, Check, Share2, Archive, Eye, Star, Copy, FolderInput, Info } from 'lucide-react';
+import { X, Trash2, Edit2, Download, Link as LinkIcon, Check, Share2, Archive, Eye, Star, Copy, FolderInput, Info, Lock, RotateCcw } from 'lucide-react';
+import { addToVault } from '../../lib/vault';
 import { useDriveStore } from '../../store/driveStore';
 import { toast } from '../../store/toastStore';
 import { formatSize, formatDate } from '../../lib/fileUtils';
@@ -16,9 +17,12 @@ interface FileActionModalProps {
   onRename: (fileId: string, newName: string) => Promise<void>;
   onDelete: (fileId: string) => Promise<void>;
   onPreview?: () => void;
+  inTrash?: boolean;
+  onRestore?: (fileId: string) => Promise<void>;
+  onPermanentDelete?: (fileId: string) => Promise<void>;
 }
 
-export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDelete, onPreview }: FileActionModalProps) {
+export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDelete, onPreview, inTrash, onRestore, onPermanentDelete }: FileActionModalProps) {
   const [isRenaming, setIsRenaming] = useState(false);
   const [newName, setNewName] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
@@ -64,9 +68,18 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
   };
 
   const handleDelete = async () => {
-    await onDelete(file.id);
+    if (inTrash && onPermanentDelete) await onPermanentDelete(file.id);
+    else await onDelete(file.id);
     setIsDeleting(false);
     onClose();
+  };
+  const doVault = async () => {
+    setBusy(true);
+    const r = await addToVault(file, driveId);
+    setBusy(false);
+    if (r.ok) { toast('Moved to Private Vault. It is now hidden everywhere else.', 'success'); window.dispatchEvent(new CustomEvent('mch-files-changed')); onClose(); }
+    else if (r.code === 'VAULT_NO_PASSWORD') toast('Set a vault password first — open Private Vault from the menu.', 'error');
+    else toast(r.error || 'Could not move to vault.', 'error');
   };
 
   const loadDestFolders = async (dId: string) => {
@@ -138,7 +151,7 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                     <Archive className="w-4 h-4 mr-2" /> Folder ZIP download
                   </Button>
                 )}
-                {true && (
+                {!inTrash && (
                   <div className="rounded-xl border border-border p-3 space-y-2">
                     <p className="text-sm font-semibold flex items-center gap-2"><Share2 className="w-4 h-4" /> Share link — preview first (expiry and password)</p>
                     <div className="flex gap-2">
@@ -151,8 +164,9 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                     {shareUrl && <p className="text-xs break-all text-primary">{shareUrl}</p>}
                   </div>
                 )}
-                <Button 
-                  variant="outline" 
+                {!inTrash && (
+                <Button
+                  variant="outline"
                   className="justify-start w-full"
                   onClick={() => {
                     setNewName(file.name);
@@ -161,11 +175,12 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                 >
                   <Edit2 className="w-4 h-4 mr-2" /> Rename
                 </Button>
+                )}
                 <div className="grid grid-cols-2 gap-2">
-                  <Button variant="outline" className="justify-start" disabled={busy} onClick={doStar}><Star className={`w-4 h-4 mr-2 ${starred?'fill-amber-400 text-amber-400':''}`} />{starred?'Starred':'Star'}</Button>
+                  {!inTrash && <Button variant="outline" className="justify-start" disabled={busy} onClick={doStar}><Star className={`w-4 h-4 mr-2 ${starred?'fill-amber-400 text-amber-400':''}`} />{starred?'Starred':'Star'}</Button>}
                   <Button variant="outline" className="justify-start" onClick={openDetails}><Info className="w-4 h-4 mr-2" />Details</Button>
-                  <Button variant="outline" className="justify-start" onClick={() => { setPanel(panel==='copy'?'':'copy'); loadDestFolders(destDrive||driveId); }}><Copy className="w-4 h-4 mr-2" />Copy to…</Button>
-                  <Button variant="outline" className="justify-start" onClick={() => { setPanel(panel==='move'?'':'move'); loadDestFolders(destDrive||driveId); }}><FolderInput className="w-4 h-4 mr-2" />Move to…</Button>
+                  {!inTrash && <Button variant="outline" className="justify-start" onClick={() => { setPanel(panel==='copy'?'':'copy'); loadDestFolders(destDrive||driveId); }}><Copy className="w-4 h-4 mr-2" />Copy to…</Button>}
+                  {!inTrash && <Button variant="outline" className="justify-start" onClick={() => { setPanel(panel==='move'?'':'move'); loadDestFolders(destDrive||driveId); }}><FolderInput className="w-4 h-4 mr-2" />Move to…</Button>}
                 </div>
                 {panel==='details' && (
                   <div className="rounded-xl border border-border p-3 text-sm space-y-1.5">
@@ -192,12 +207,22 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                     <Button className="w-full" disabled={busy} onClick={()=>doCopyMove(panel==='move')}>{busy?'Working…':panel==='move'?'Move here':'Copy here'}</Button>
                   </div>
                 )}
-                <Button 
-                  variant="destructive" 
+                {!inTrash && (
+                  <Button variant="outline" className="justify-start w-full" disabled={busy} onClick={doVault}>
+                    <Lock className="w-4 h-4 mr-2" /> Move to Private Vault
+                  </Button>
+                )}
+                {inTrash && onRestore && (
+                  <Button variant="outline" className="justify-start w-full" disabled={busy} onClick={async () => { setBusy(true); await onRestore(file.id); setBusy(false); onClose(); }}>
+                    <RotateCcw className="w-4 h-4 mr-2" /> Restore
+                  </Button>
+                )}
+                <Button
+                  variant="destructive"
                   className="justify-start w-full"
                   onClick={() => setIsDeleting(true)}
                 >
-                  <Trash2 className="w-4 h-4 mr-2" /> Delete
+                  <Trash2 className="w-4 h-4 mr-2" /> {inTrash ? 'Delete permanently' : 'Move to trash'}
                 </Button>
               </>
             )}
@@ -220,10 +245,12 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
 
             {isDeleting && (
               <div className="flex flex-col gap-4">
-                <p className="text-sm text-muted-foreground">Permanently delete this {file.mimeType.includes('folder') ? 'folder and everything inside it' : 'file'}? This cannot be undone — it will not go to trash.</p>
+                <p className="text-sm text-muted-foreground">{inTrash
+                  ? `Permanently delete this ${file.mimeType?.includes('folder') ? 'folder and everything inside it' : 'file'}? This cannot be undone.`
+                  : `Move this ${file.mimeType?.includes('folder') ? 'folder and everything inside it' : 'file'} to trash? You can restore it from Trash within 30 days.`}</p>
                 <div className="flex justify-end gap-2">
                   <Button variant="ghost" onClick={() => setIsDeleting(false)}>Cancel</Button>
-                  <Button variant="destructive" onClick={handleDelete}>Delete permanently</Button>
+                  <Button variant="destructive" onClick={handleDelete}>{inTrash ? 'Delete permanently' : 'Move to trash'}</Button>
                 </div>
               </div>
             )}

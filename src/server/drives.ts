@@ -5,6 +5,7 @@ import { google } from 'googleapis';
 import { db } from './db.js';
 import { requireAuth, verifySession, AuthRequest } from './authMiddleware.js';
 import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
 import { APP_URL, JWT_SECRET, encryptToken, decryptToken, encryptionEnabled, sha256, validDriveId, contentDisposition, rateLimit } from './security.js';
 
 const router = express.Router();
@@ -217,6 +218,96 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
+
+// ---- Private Vault (password-locked hidden files/folders) ----
+// Vault items stay in Google Drive; MyCloudHub hides them from every list,
+// search and content route until the vault password unlocks a short-lived
+// token (15 minutes). The password is bcrypt-hashed in Firestore.
+const vaultKey = (driveId: string, fileId: string) => `${driveId}_${fileId}`;
+async function vaultSet(userId: string): Promise<Set<string>> {
+  try {
+    const snap = await db.collection('vaultItems').where('user_id', '==', userId).get();
+    return new Set(snap.docs.map(d => vaultKey(d.data().driveId, d.data().fileId)));
+  } catch { return new Set(); }
+}
+const signVaultToken = (userId: string) => {
+  const exp = Date.now() + 15 * 60000;
+  const sig = crypto.createHmac('sha256', JWT_SECRET).update(`vault:${userId}:${exp}`).digest('base64url');
+  return `${exp}.${sig}`;
+};
+const validVaultToken = (userId: string, token: unknown) => {
+  const [exp, sig] = String(token || '').split('.');
+  if (!exp || !sig || Number(exp) < Date.now()) return false;
+  const expected = crypto.createHmac('sha256', JWT_SECRET).update(`vault:${userId}:${exp}`).digest('base64url');
+  return sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+};
+const vaultTokenOf = (req: express.Request) => (req.headers['x-vault-token'] as string) || String(req.query.vt || '');
+// Returns true when access may proceed. Sends 423 when the file is vaulted
+// and the request carries no valid unlock token.
+async function vaultGuard(req: AuthRequest, res: express.Response, driveId: string, fileId: string): Promise<boolean> {
+  const set = await vaultSet(req.user!.id);
+  if (!set.has(vaultKey(driveId, fileId))) return true;
+  if (validVaultToken(req.user!.id, vaultTokenOf(req))) return true;
+  res.status(423).json({ error: 'This item is in your Private Vault. Unlock the vault to open it.', code: 'VAULT_LOCKED' });
+  return false;
+}
+router.get('/vault/status', requireAuth, async (req: AuthRequest, res) => {
+  const doc = await db.collection('vaultSettings').doc(req.user!.id).get();
+  const items = await vaultSet(req.user!.id);
+  res.json({ hasPassword: doc.exists && !!doc.data()?.pwHash, itemCount: items.size, unlocked: validVaultToken(req.user!.id, vaultTokenOf(req)) });
+});
+router.post('/vault/setup', requireAuth, rateLimit({ windowMs: 3600000, max: 20 }), async (req: AuthRequest, res) => {
+  const password = String(req.body?.password || '');
+  if (password.length < 4 || password.length > 100) return res.status(400).json({ error: 'Vault password must be at least 4 characters.' });
+  const ref = db.collection('vaultSettings').doc(req.user!.id);
+  const existing = await ref.get();
+  if (existing.exists && existing.data()?.pwHash) return res.status(409).json({ error: 'Vault password is already set. Unlock the vault to change it.' });
+  await ref.set({ pwHash: await bcrypt.hash(password, 10), createdAt: new Date().toISOString() });
+  res.json({ success: true, token: signVaultToken(req.user!.id) });
+});
+router.post('/vault/unlock', requireAuth, rateLimit({ windowMs: 900000, max: 30 }), async (req: AuthRequest, res) => {
+  const doc = await db.collection('vaultSettings').doc(req.user!.id).get();
+  if (!doc.exists || !doc.data()?.pwHash) return res.status(404).json({ error: 'No vault password set yet.' });
+  const ok = await bcrypt.compare(String(req.body?.password || ''), doc.data()!.pwHash);
+  if (!ok) return res.status(401).json({ error: 'Wrong vault password.' });
+  res.json({ success: true, token: signVaultToken(req.user!.id) });
+});
+router.post('/vault/change-password', requireAuth, rateLimit({ windowMs: 3600000, max: 20 }), async (req: AuthRequest, res) => {
+  if (!validVaultToken(req.user!.id, vaultTokenOf(req))) return res.status(423).json({ error: 'Unlock the vault first.', code: 'VAULT_LOCKED' });
+  const password = String(req.body?.password || '');
+  if (password.length < 4 || password.length > 100) return res.status(400).json({ error: 'Vault password must be at least 4 characters.' });
+  await db.collection('vaultSettings').doc(req.user!.id).set({ pwHash: await bcrypt.hash(password, 10), updatedAt: new Date().toISOString() }, { merge: true });
+  res.json({ success: true, token: signVaultToken(req.user!.id) });
+});
+router.get('/vault/items', requireAuth, async (req: AuthRequest, res) => {
+  if (!validVaultToken(req.user!.id, vaultTokenOf(req))) return res.status(423).json({ error: 'Unlock the vault first.', code: 'VAULT_LOCKED' });
+  const snap = await db.collection('vaultItems').where('user_id', '==', req.user!.id).get();
+  const items = snap.docs.map(d => { const x: any = d.data(); return { driveId: x.driveId, id: x.fileId, name: x.name, mimeType: x.mimeType, size: x.size, modifiedTime: x.modifiedTime, thumbnailLink: x.thumbnailLink, webViewLink: x.webViewLink, driveName: x.driveName, addedAt: x.addedAt }; })
+    .sort((a, b) => String(b.addedAt).localeCompare(String(a.addedAt)));
+  res.json({ items });
+});
+router.post('/vault/items', requireAuth, async (req: AuthRequest, res) => {
+  const { driveId, fileId, name, mimeType, size, modifiedTime, thumbnailLink, webViewLink, driveName } = req.body || {};
+  if (typeof driveId !== 'string' || !validDriveId(fileId)) return res.status(400).json({ error: 'Invalid file' });
+  const settings = await db.collection('vaultSettings').doc(req.user!.id).get();
+  if (!settings.exists || !settings.data()?.pwHash) return res.status(409).json({ error: 'Set a vault password first.', code: 'VAULT_NO_PASSWORD' });
+  const driveDoc = await db.collection('drives').doc(driveId).get();
+  if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
+  await db.collection('vaultItems').doc(`${req.user!.id}_${driveId}_${fileId}`).set({
+    user_id: req.user!.id, driveId, fileId,
+    name: String(name || 'Untitled').slice(0, 300), mimeType: String(mimeType || ''),
+    size: String(size || ''), modifiedTime: String(modifiedTime || ''),
+    thumbnailLink: String(thumbnailLink || ''), webViewLink: String(webViewLink || ''),
+    driveName: String(driveName || driveDoc.data()!.name || ''), addedAt: new Date().toISOString(),
+  });
+  res.json({ success: true });
+});
+router.delete('/vault/items/:driveId/:fileId', requireAuth, async (req: AuthRequest, res) => {
+  if (!validVaultToken(req.user!.id, vaultTokenOf(req))) return res.status(423).json({ error: 'Unlock the vault first.', code: 'VAULT_LOCKED' });
+  await db.collection('vaultItems').doc(`${req.user!.id}_${req.params.driveId}_${req.params.fileId}`).delete();
+  res.json({ success: true });
+});
+
 // 4. Create resumable upload session
 router.post('/:id/upload/session', requireAuth, async (req: AuthRequest, res) => {
   let driveDoc: any;
@@ -411,6 +502,10 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
     }
   }
 
+  if (!validVaultToken(req.user!.id, vaultTokenOf(req))) {
+    const hidden = await vaultSet(req.user!.id);
+    allResults = allResults.filter(r => !hidden.has(vaultKey(r.driveId, r.id)));
+  }
   res.json({ results: allResults, total: allResults.length, hasMore });
 });
 
@@ -478,6 +573,10 @@ router.get('/all/:mode', requireAuth, async (req: AuthRequest, res) => {
     const resultsArray = await Promise.all(promises);
     let allFiles = resultsArray.flat();
 
+    if (!validVaultToken(req.user!.id, vaultTokenOf(req))) {
+      const hidden = await vaultSet(req.user!.id);
+      if (hidden.size) allFiles = allFiles.filter(f => !hidden.has(vaultKey(f.driveId, f.id)));
+    }
     allFiles.sort((a, b) => new Date(b.modifiedTime).getTime() - new Date(a.modifiedTime).getTime());
 
     res.setHeader('Cache-Control', 'no-store');
@@ -538,18 +637,25 @@ router.delete('/:id/files/:fileId', requireAuth, async (req: AuthRequest, res) =
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
     const drive = google.drive({ version: 'v3', auth: oauth2Client });
 
-    // Permanent delete by user's choice — no trash step.
-    await drive.files.delete({ fileId: req.params.fileId });
-
-    res.json({ success: true });
+    // Default: move to Google Drive trash (auto-deleted by Google after
+    // 30 days, restorable until then). ?permanent=1 deletes forever.
+    if (req.query.permanent === '1') {
+      await drive.files.delete({ fileId: req.params.fileId });
+      // A permanently deleted file must not linger in the vault list.
+      await db.collection('vaultItems').doc(`${req.user!.id}_${req.params.id}_${req.params.fileId}`).delete().catch(() => {});
+      return res.json({ success: true, permanent: true });
+    }
+    await drive.files.update({ fileId: req.params.fileId, requestBody: { trashed: true } });
+    res.json({ success: true, trashed: true });
   } catch (error: any) {
     await sendDriveError(res, error, driveDoc, 'Failed to delete file');
   }
 });
 
-// Batch permanent delete: up to 100 files, 10 concurrent Drive calls with
+// Batch trash (or permanent delete with {permanent:true}): up to 100 files, 10 concurrent Drive calls with
 // exponential backoff on rate-limit / transient errors.
 router.post('/:id/files/batch-delete', requireAuth, async (req: AuthRequest, res) => {
+  const permanent = req.body?.permanent === true;
   const fileIds: string[] = Array.isArray(req.body?.fileIds)
     ? req.body.fileIds.filter((x: any) => typeof x === 'string' && x).slice(0, 100) : [];
   if (!fileIds.length) return res.status(400).json({ error: 'fileIds required' });
@@ -571,7 +677,7 @@ router.post('/:id/files/batch-delete', requireAuth, async (req: AuthRequest, res
         const fileId = queue.shift(); if (!fileId) return;
         let ok = false;
         for (let attempt = 0; attempt < 4 && !ok; attempt++) {
-          try { await drive.files.delete({ fileId }); ok = true; }
+          try { if (permanent) await drive.files.delete({ fileId }); else await drive.files.update({ fileId, requestBody: { trashed: true } }); ok = true; }
           catch (e: any) {
             if (e?.code === 404) { ok = true; break; } // already gone
             if (!isRetryable(e) || attempt === 3) break;
@@ -582,7 +688,8 @@ router.post('/:id/files/batch-delete', requireAuth, async (req: AuthRequest, res
       }
     };
     await Promise.all(Array.from({ length: Math.min(10, fileIds.length) }, worker));
-    res.json({ success: true, deleted, failed });
+    if (permanent) await Promise.all(deleted.map(fid => db.collection('vaultItems').doc(`${req.user!.id}_${req.params.id}_${fid}`).delete().catch(() => {})));
+    res.json({ success: true, deleted, failed, permanent });
   } catch (error: any) {
     await sendDriveError(res, error, driveDoc, 'Failed to delete files');
   }
@@ -602,6 +709,28 @@ router.delete('/:id/files/:fileId/permanent', requireAuth, async (req: AuthReque
   } catch (error: any) {
     await sendDriveError(res, error, driveDoc, 'Failed to permanently delete file');
   }
+});
+
+// Restore a file from trash
+router.post('/:id/files/:fileId/restore', requireAuth, async (req: AuthRequest, res) => {
+  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
+  try {
+    const drive = google.drive({ version: 'v3', auth: getDriveAuth(req, driveDoc, driveDoc.data()!) });
+    await drive.files.update({ fileId: req.params.fileId, requestBody: { trashed: false } });
+    res.json({ success: true });
+  } catch (error: any) { await sendDriveError(res, error, driveDoc, 'Failed to restore file'); }
+});
+
+// Empty one drive's trash permanently (Google Drive emptyTrash)
+router.post('/:id/trash/empty', requireAuth, async (req: AuthRequest, res) => {
+  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
+  try {
+    const drive = google.drive({ version: 'v3', auth: getDriveAuth(req, driveDoc, driveDoc.data()!) });
+    await drive.files.emptyTrash();
+    res.json({ success: true });
+  } catch (error: any) { await sendDriveError(res, error, driveDoc, 'Failed to empty trash'); }
 });
 
 // 10. Rename a file
@@ -651,6 +780,7 @@ async function ownedDrive(req: AuthRequest, id: string) {
   return { doc, record: doc.data()!, drive: google.drive({ version: 'v3', auth: getDriveAuth(req, doc, doc.data()!) }) };
 }
 router.get('/:id/files/:fileId/details', requireAuth, async (req: AuthRequest, res) => {
+  if (!(await vaultGuard(req, res, req.params.id, req.params.fileId))) return;
   const src = await ownedDrive(req, req.params.id);
   if (!src) return res.status(404).json({ error: 'Drive not found' });
   try {
@@ -677,7 +807,7 @@ router.post('/:id/files/:fileId/copy', requireAuth, async (req: AuthRequest, res
       if (Number(meta.size || 0) > 500 * 1024 * 1024) return res.status(400).json({ error: 'Cross-drive copy is limited to 500 MB per file.' });
       const dl: any = await src.drive.files.get({ fileId: req.params.fileId, alt: 'media' }, { responseType: 'stream' });
       created = (await dst.drive.files.create({ requestBody: { name: meta.name, parents: [destFolderId] }, media: { mimeType: meta.mimeType || 'application/octet-stream', body: dl.data }, fields: 'id,name' })).data;
-      if (move) await src.drive.files.delete({ fileId: req.params.fileId });
+      if (move) await src.drive.files.update({ fileId: req.params.fileId, requestBody: { trashed: true } });
     }
     res.json({ success: true, file: created, moved: !!move });
   } catch (error: any) { await sendDriveError(res, error, src.doc, move ? 'Failed to move file' : 'Failed to copy file'); }
@@ -711,6 +841,7 @@ router.post('/:id/folders', requireAuth, async (req: AuthRequest, res) => {
 
 // 12. Download a file
 router.get('/:id/files/:fileId/download', requireAuth, async (req: AuthRequest, res) => {
+  if (!(await vaultGuard(req, res, req.params.id, req.params.fileId))) return;
   const driveDoc = await db.collection('drives').doc(req.params.id).get();
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
@@ -752,6 +883,7 @@ router.get('/:id/files/:fileId/download', requireAuth, async (req: AuthRequest, 
 // instead of just showing the file). Supports Range requests so <video>
 // can seek.
 router.get('/:id/files/:fileId/stream', requireAuth, async (req: AuthRequest, res) => {
+  if (!(await vaultGuard(req, res, req.params.id, req.params.fileId))) return;
   const driveDoc = await db.collection('drives').doc(req.params.id).get();
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
@@ -804,6 +936,7 @@ router.get('/:id/files/:fileId/stream', requireAuth, async (req: AuthRequest, re
 
 // 12c. Thumbnail proxy - Google thumbnail service converts HEIC/HEIF to JPEG.
 router.get('/:id/files/:fileId/thumbnail', requireAuth, async (req: AuthRequest, res) => {
+  if (!(await vaultGuard(req, res, req.params.id, req.params.fileId))) return;
   const driveDoc = await db.collection('drives').doc(req.params.id).get();
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
@@ -843,6 +976,7 @@ const crc32 = (buf: Buffer) => { let c = -1; for (let i = 0; i < buf.length; i++
 const hashPw = (pw: string, salt: string) => crypto.createHash('sha256').update(salt + ':' + pw).digest('hex');
 router.post('/:id/files/:fileId/share', requireAuth, async (req: AuthRequest, res) => {
   if (!validDriveId(req.params.fileId)) return res.status(400).json({ error: 'Invalid file' });
+  if (!(await vaultGuard(req, res, req.params.id, req.params.fileId))) return;
   const driveDoc = await db.collection('drives').doc(req.params.id).get();
   if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
   const days = Math.min(365, Math.max(1, parseInt(String(req.body?.days || 7), 10) || 7));
@@ -1043,6 +1177,7 @@ router.post('/share/:token/download', rateLimit({ windowMs: 600000, max: 60 }), 
 // ---- Folder ZIP download (store-only zip, streamed) ----
 router.get('/:id/folders/:folderId/zip', requireAuth, async (req: AuthRequest, res) => {
   if (!validDriveId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder' });
+  if (!(await vaultGuard(req, res, req.params.id, req.params.folderId))) return;
   const driveDoc = await db.collection('drives').doc(req.params.id).get();
   if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
   try {
@@ -1150,6 +1285,7 @@ router.get('/:id/files', requireAuth, async (req: AuthRequest, res) => {
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
 
   const folderId = validDriveId(req.query.folderId || 'root') ? String(req.query.folderId || 'root') : 'root';
+  if (folderId !== 'root' && !(await vaultGuard(req, res, req.params.id, folderId))) return;
   const pageToken = typeof req.query.pageToken==='string' && req.query.pageToken.length<500 ? req.query.pageToken : undefined;
   const sortBy = ['name','date','size','type'].includes(String(req.query.sortBy)) ? String(req.query.sortBy) : 'name';
   const sortDir = req.query.sortDir==='desc' ? 'desc' : 'asc';
@@ -1186,8 +1322,13 @@ router.get('/:id/files', requireAuth, async (req: AuthRequest, res) => {
     });
 
     if (driveRecord.status === 'error') await driveDoc.ref.update({ status: 'healthy' });
+    let listedFiles = response.data.files || [];
+    if (!validVaultToken(req.user!.id, vaultTokenOf(req))) {
+      const hidden = await vaultSet(req.user!.id);
+      if (hidden.size) listedFiles = listedFiles.filter(f => !hidden.has(vaultKey(req.params.id, f.id!)));
+    }
     res.json({
-      files: response.data.files,
+      files: listedFiles,
       nextPageToken: response.data.nextPageToken
     });
   } catch (error: any) {

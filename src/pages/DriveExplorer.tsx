@@ -485,9 +485,9 @@ export function DriveExplorer() {
             toast('Starred selected files.', 'success');
           }}>Star</Button>
           <Button size="sm" variant="destructive" onClick={async () => {
-            if (!(await confirmDialog(`Permanently delete ${selected.size} items?`, 'This cannot be undone — they will not go to trash.', 'Delete permanently'))) return;
+            if (!(await confirmDialog(`Move ${selected.size} items to trash?`, 'You can restore them from Trash within 30 days.', 'Move to trash'))) return;
             const r = await fetch(`/api/drives/${driveId}/files/batch-delete`, { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ fileIds: [...selected] }) });
-            if (r.ok) { setFiles(prev => prev.filter(f => !selected.has(f.id))); setSelected(new Set()); toast('Deleted permanently.', 'success'); }
+            if (r.ok) { setFiles(prev => prev.filter(f => !selected.has(f.id))); setSelected(new Set()); toast('Moved to trash. Restore within 30 days.', 'success'); }
             else toast('Delete failed. Please try again.', 'error');
           }}>Delete</Button>
           <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Cancel</Button>

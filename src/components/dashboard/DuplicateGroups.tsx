@@ -31,9 +31,9 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
   const bulkDelete = async () => {
     if (!selectedFiles.length || busy) return;
     const ok = await confirmDialog(
-      `Permanently delete ${selectedFiles.length} file${selectedFiles.length === 1 ? '' : 's'} (${formatSize(selectedSize)})?`,
-      'The KEEP copy (earliest) in each group stays — it cannot be selected. This is permanent — deleted copies cannot be restored.',
-      'Delete permanently');
+      `Move ${selectedFiles.length} duplicate${selectedFiles.length === 1 ? '' : 's'} to trash (${formatSize(selectedSize)})?`,
+      'The KEEP copy (earliest) in each group stays — it cannot be selected. Trashed copies can be restored from Trash within 30 days.',
+      'Move to trash');
     if (!ok) return;
     setBusy(true);
     const total = selectedFiles.length; const totalSize = selectedSize;
@@ -74,7 +74,7 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
     setSelected(new Set());
     if (done.size) onDeleted(done);
     notifyDone(failed ? 'Duplicates cleanup' : 'Duplicates removed',
-      `${done.size} duplicate${done.size === 1 ? '' : 's'} permanently deleted (${formatSize(freed)} freed)${failed ? `, ${failed} could not be deleted` : ''}.`,
+      `${done.size} duplicate${done.size === 1 ? '' : 's'} moved to trash (${formatSize(freed)} frees up after 30 days or when trash is emptied)${failed ? `, ${failed} could not be moved` : ''}.`,
       failed ? 'error' : 'success', 'duplicates');
   };
 
@@ -137,7 +137,7 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
           </section>
         );
       })}
-      <p className="text-[11px] text-muted-foreground">Duplicate means the same content (checksum) or the same name and size, across all drives. Deleting is permanent and cannot be undone.</p>
+      <p className="text-[11px] text-muted-foreground">Duplicate means the same content (checksum) or the same name and size, across all drives. Deleted copies go to Trash and can be restored within 30 days.</p>
 
       {(selectedFiles.length > 0 || progress) && (
         <div className="fixed left-1/2 -translate-x-1/2 bottom-24 md:bottom-8 z-40 glass rounded-3xl shadow-2xl px-4 py-3 w-[min(94vw,26rem)]">
@@ -160,7 +160,7 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-bold whitespace-nowrap">{selectedFiles.length} selected • {formatSize(selectedSize)}</span>
               <Button size="sm" variant="destructive" className="gap-1.5 rounded-full" disabled={busy} onClick={bulkDelete}>
-                <Trash2 className="w-4 h-4" /> Delete permanently
+                <Trash2 className="w-4 h-4" /> Move to trash
               </Button>
             </div>
           )}

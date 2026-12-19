@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { X as CloseIcon, ExternalLink, File as FileIcon, ArrowLeft, ChevronLeft, ChevronRight, Download, Image as ImageIcon, Share2, Trash2, Edit2, Star } from 'lucide-react';
+import { X as CloseIcon, ExternalLink, File as FileIcon, ArrowLeft, ChevronLeft, ChevronRight, Download, Image as ImageIcon, Share2, Trash2, Edit2, Star, Lock } from 'lucide-react';
+import { addToVault } from '../../lib/vault';
 import { toast, confirmDialog, promptDialog } from '../../store/toastStore';
 import { downloadWithNotification } from '../../lib/download';
 import { useEffect, useRef, useState, useCallback, type TouchEvent as ReactTouchEvent } from 'react';
@@ -9,11 +10,11 @@ import { needsThumbPreview, driveThumbUrl, directThumbUrl, formatSize, formatDat
 export interface PreviewableFile {
   id: string; name: string; mimeType?: string; size?: string;
   thumbnailLink?: string; webViewLink?: string; driveId?: string; modifiedTime?: string;
-  aiCaption?: string; aiTags?: string[]; starred?: boolean;
+  aiCaption?: string; aiTags?: string[]; starred?: boolean; vaultToken?: string; inVault?: boolean;
 }
 interface Props { file: PreviewableFile | null; files?: PreviewableFile[]; onClose: () => void; }
 
-const streamUrlOf = (f: PreviewableFile) => f.driveId ? `/api/drives/${f.driveId}/files/${f.id}/stream` : undefined;
+const streamUrlOf = (f: PreviewableFile) => f.driveId ? `/api/drives/${f.driveId}/files/${f.id}/stream${f.vaultToken ? `?vt=${encodeURIComponent(f.vaultToken)}` : ''}` : undefined;
 // Progressive loading: instant small thumbnail (already cached from list),
 // then a ~1600px medium preview. The original (often 12-17MB PNG) loads
 // only on HD tap or deep zoom - never just to open the viewer.
@@ -155,18 +156,31 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   };
   const doDelete = async () => {
     if (!current.driveId || busy) return;
-    if (!(await confirmDialog(`Permanently delete "${current.name}"?`, 'This cannot be undone — it will not go to trash.', 'Delete permanently'))) return;
+    if (!(await confirmDialog(`Move "${current.name}" to trash?`, 'You can restore it from Trash within 30 days. After 30 days Google deletes it permanently.', 'Move to trash'))) return;
     setBusy('delete');
     try {
       const r = await fetch(`/api/drives/${current.driveId}/files/${current.id}`, { method: 'DELETE', credentials: 'include' });
       if (!r.ok) throw new Error('Delete failed');
-      toast('Deleted permanently.', 'success');
+      toast('Moved to trash. Restore it from Trash within 30 days.', 'success');
       const wasLast = list.length <= 1;
       setRemoved(m => ({ ...m, [keyOf(current)]: true }));
       setIndex(i => Math.max(0, Math.min(i, list.length - 2)));
       if (wasLast) handleClose();
     } catch { toast('Could not delete. Please try again.', 'error'); }
     finally { setBusy(''); }
+  };
+  const doVault = async () => {
+    if (!current.driveId || busy) return; setBusy('vault');
+    const r = await addToVault(current, current.driveId);
+    setBusy('');
+    if (r.ok) {
+      toast('Moved to Private Vault. It is now hidden everywhere else.', 'success');
+      const wasLast = list.length <= 1;
+      setRemoved(m => ({ ...m, [keyOf(current)]: true }));
+      setIndex(i => Math.max(0, Math.min(i, list.length - 2)));
+      if (wasLast) handleClose();
+    } else if (r.code === 'VAULT_NO_PASSWORD') toast('Set a vault password first — open Private Vault from the menu.', 'error');
+    else toast(r.error || 'Could not move to vault.', 'error');
   };
   const doRename = async () => {
     if (!current.driveId || busy) return;
@@ -210,7 +224,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
             )}
             {current.driveId && (
               <Button variant="ghost" size="icon" className="text-white hover:bg-white/20 w-10 h-10 rounded-full" aria-label="Download"
-                onClick={() => void downloadWithNotification(`/api/drives/${current.driveId}/files/${current.id}/download`, current.name, Number(current.size) || undefined)}>
+                onClick={() => void downloadWithNotification(`/api/drives/${current.driveId}/files/${current.id}/download${current.vaultToken ? `?vt=${encodeURIComponent(current.vaultToken)}` : ''}`, current.name, Number(current.size) || undefined)}>
                 <Download className="w-5 h-5" />
               </Button>
             )}
@@ -242,7 +256,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
               )}
             </div>
           ) : isVideo && streamUrlOf(current) ? (
-            <video key={current.id} src={streamUrlOf(current)} poster={driveThumbUrl(current.driveId, current.id, 800)}
+            <video key={current.id} src={streamUrlOf(current)} poster={driveThumbUrl(current.driveId, current.id, 800, current.vaultToken)}
               controls autoPlay playsInline className="max-w-full max-h-[86vh] shadow-2xl" />
           ) : isDoc && streamUrlOf(current) ? (
             <iframe key={current.id} src={streamUrlOf(current)} title={current.name} className="w-[94vw] h-[82vh] rounded-2xl bg-white shadow-2xl" />
@@ -273,6 +287,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
                 { label: current.starred ? 'Starred' : 'Star', icon: <Star className={`w-5 h-5 ${current.starred ? 'fill-amber-400 text-amber-400' : ''}`} />, fn: doStar, cls: '' },
                 { label: 'Rename', icon: <Edit2 className="w-5 h-5" />, fn: doRename, cls: '' },
                 ...(current.webViewLink ? [{ label: 'Drive', icon: <ExternalLink className="w-5 h-5" />, fn: () => window.open(current.webViewLink, '_blank'), cls: '' }] : []),
+                ...(current.inVault ? [] : [{ label: busy === 'vault' ? 'Locking…' : 'Vault', icon: <Lock className="w-5 h-5" />, fn: doVault, cls: '' }]),
                 { label: busy === 'delete' ? 'Deleting…' : 'Delete', icon: <Trash2 className="w-5 h-5" />, fn: doDelete, cls: 'text-red-300' },
               ].map(a => (
                 <button key={a.label} type="button" aria-label={a.label} disabled={!!busy} onClick={a.fn}

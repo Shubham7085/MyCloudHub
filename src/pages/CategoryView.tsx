@@ -90,7 +90,7 @@ export function CategoryView() {
   };
 
   const handleDelete = async (file: SmartFile) => {
-    if (!(await confirmDialog(`Permanently delete "${file.name}"?`, 'This cannot be undone. The file will not go to trash.', 'Delete permanently'))) return;
+    if (!(await confirmDialog(`Move "${file.name}" to trash?`, 'You can restore it from Trash within 30 days.', 'Move to trash'))) return;
     setDeletingId(`${file.driveId}-${file.id}`);
     try {
       if (await trashFile(file)) {
@@ -220,7 +220,7 @@ export function CategoryView() {
           const res = await fetch(`/api/drives/${actionFile?.driveId}/files/${fileId}`, { method: 'DELETE', credentials: 'include' });
           if (!res.ok) { toast('Delete failed. Please try again.', 'error'); return; }
           setAllFiles(prev => prev.filter(f => !(f.id === fileId && f.driveId === actionFile?.driveId)));
-          toast('Deleted permanently.');
+          toast('Moved to trash. Restore it within 30 days.');
         }} />
       <FilePreviewModal file={previewFile} files={files.filter((f:any) => f.mimeType?.includes('image') || f.mimeType?.includes('video'))} onClose={() => setPreviewFile(null)} />
     </div>

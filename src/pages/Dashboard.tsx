@@ -329,7 +329,7 @@ export function Dashboard() {
           const res = await fetch(`/api/drives/${actionFile?.driveId}/files/${fileId}`, { method: 'DELETE', credentials: 'include' });
           if (!res.ok) { toast('Delete failed. Please try again.', 'error'); return; }
           setRecentFiles(prev => prev.filter(f => !(f.id === fileId && f.driveId === actionFile?.driveId)));
-          toast('Deleted permanently.');
+          toast('Moved to trash. Restore it within 30 days.');
         }} />
       <FilePreviewModal file={previewFile} files={recentFiles.filter(f => f.mimeType.includes('image') || f.mimeType.includes('video'))} onClose={() => setPreviewFile(null)} />
     </div>

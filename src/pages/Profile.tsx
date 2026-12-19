@@ -13,6 +13,7 @@ import { Button } from '../components/ui/Button';
 import { Avatar } from '../components/ui/Avatar';
 import { AvatarCropModal } from '../components/profile/AvatarCropModal';
 import { BulkAiAnalyze } from '../components/dashboard/BulkAiAnalyze';
+import { AutoBackupCard } from '../components/dashboard/AutoBackupCard';
 import { LogOut, User, Mail, Globe, Palette, Camera, HardDrive, ShieldCheck, Bell, Trash2, LayoutGrid, UploadCloud, ChevronRight, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -298,6 +299,8 @@ export function Profile() {
               </button>
             </div>
           </div>
+
+          <AutoBackupCard />
 
           {/* Security */}
           <div className="glass rounded-3xl p-6 sm:p-8 shadow-sm">
