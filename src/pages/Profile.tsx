@@ -45,7 +45,7 @@ const selectCls = 'w-full h-11 rounded-xl bg-background/60 border border-border/
 
 export function Profile() {
   const { user, logout, setUser } = useAuthStore();
-  const { theme, setTheme } = useThemeStore();
+  const { theme, setTheme, uiStyle, setUiStyle } = useThemeStore();
   const { drives, fetchDrives } = useDriveStore();
   const prefs = usePrefsStore();
   const [isSaved, setIsSaved] = useState(false);
@@ -358,6 +358,40 @@ export function Profile() {
             <h3 className="font-bold text-foreground mb-6 flex items-center gap-2 text-lg tracking-tight">
               <Palette className="w-5 h-5 text-purple-500" /> Appearance
             </h3>
+            <p className="text-sm font-semibold text-foreground mb-1">UI style</p>
+            <p className="text-xs text-muted-foreground mb-3">Try both looks and keep the one you like. Classic is the original design.</p>
+            <div className="grid grid-cols-2 gap-4 mb-6">
+              {([
+                { id: 'classic', label: 'Classic', sub: 'Original design',
+                  preview: 'linear-gradient(160deg,#dbe4ff 0%,#c7d2fe 55%,#ddd6fe 100%)',
+                  card: 'rgba(255,255,255,.72)', pill: 'linear-gradient(90deg,#2563eb,#7c3aed)' },
+                { id: 'soft', label: 'Soft Glass', sub: 'Pastel glass design',
+                  preview: 'linear-gradient(160deg,#fdfcff 0%,#e8f0ff 45%,#fceaff 100%)',
+                  card: 'rgba(255,255,255,.55)', pill: 'linear-gradient(90deg,#3d5bff,#2b3fe0)' },
+              ] as const).map((u) => (
+                <button key={u.id} onClick={() => setUiStyle(u.id)} aria-pressed={uiStyle === u.id}
+                  className={`p-3 rounded-3xl text-left transition-all border-2 ${
+                    uiStyle === u.id ? 'border-blue-500 ring-2 ring-blue-500/25'
+                    : 'border-border/50 hover:border-border'}`}>
+                  <span className="block h-24 rounded-2xl p-2.5 overflow-hidden" style={{ background: u.preview }}>
+                    <span className="block h-3 w-1/2 rounded-full bg-[#141a33]/70 mb-2" />
+                    <span className="flex gap-2 mb-2">
+                      <span className="block h-9 flex-1 rounded-xl border border-white/80 shadow-sm" style={{ background: u.card }} />
+                      <span className="block h-9 flex-1 rounded-xl border border-white/80 shadow-sm" style={{ background: u.card }} />
+                    </span>
+                    <span className="block h-5 w-2/3 rounded-full shadow" style={{ background: u.pill }} />
+                  </span>
+                  <span className="mt-2.5 flex items-center justify-between px-1">
+                    <span>
+                      <span className="block text-sm font-bold text-foreground">{u.label}</span>
+                      <span className="block text-[11px] text-muted-foreground">{u.sub}</span>
+                    </span>
+                    {uiStyle === u.id && <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">Active</span>}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <p className="text-sm font-semibold text-foreground mb-3">Colour mode</p>
             <div className="grid grid-cols-3 gap-4">
               {(['light', 'dark', 'system'] as const).map((t) => (
                 <button key={t} onClick={() => setTheme(t)}
