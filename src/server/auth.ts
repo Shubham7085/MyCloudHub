@@ -24,14 +24,22 @@ const usernameLower = (v: unknown) => normalizeUsername(v).toLowerCase();
 const validUsername = (v: string) => /^[A-Za-z0-9][A-Za-z0-9._]{2,29}$/.test(v) && !v.endsWith('.') && !v.includes('..') && !RESERVED_USERNAMES.has(v.toLowerCase());
 const USERNAME_FORMAT_ERROR = 'Username must be 3-30 characters: letters, numbers, dots or underscores, starting with a letter or number.';
 const USERNAME_TAKEN_ERROR = 'Username is already taken. Please choose another username.';
+let legacyUsernameCache: { at: number; map: Map<string, string> } | null = null;
 async function usernameOwner(lower: string): Promise<string | null> {
   const claim = await db.collection('usernames').doc(lower).get();
   if (claim.exists && claim.data()?.user_id) return claim.data()!.user_id;
   const byLower = await db.collection('users').where('username_lower', '==', lower).limit(1).get();
   if (!byLower.empty) return byLower.docs[0].id;
-  const legacy = await db.collection('users').select('username').get();
-  const hit = legacy.docs.find(d => usernameLower(d.data()?.username) === lower);
-  return hit ? hit.id : null;
+  // Legacy scan reads every user doc — cache the map 60s so repeated
+  // username checks do not burn Firestore read quota.
+  const now = Date.now();
+  if (!legacyUsernameCache || now - legacyUsernameCache.at > 60_000) {
+    const legacy = await db.collection('users').select('username').get();
+    const map = new Map<string, string>();
+    for (const d of legacy.docs) { const l = usernameLower(d.data()?.username); if (l) map.set(l, d.id); }
+    legacyUsernameCache = { at: now, map };
+  }
+  return legacyUsernameCache.map.get(lower) || null;
 }
 const usernameTaken = async (lower: string, exceptUserId?: string) => {
   const owner = await usernameOwner(lower);
