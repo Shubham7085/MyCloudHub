@@ -8,6 +8,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { db } from './db.js';
+import { sendEmail, passwordResetEmail, emailConfigured } from './mailer.js';
 
 // SECURITY FIX: Strict JWT_SECRET check — no fallback, no hardcoded secret
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -192,8 +193,19 @@ router.post('/forgot-password', async (req, res) => {
       expires_at: new Date(Date.now() + 3600000).toISOString() // 1 hour
     });
 
-    // TODO: send via a real email provider
-    console.log(`Password reset link: ${process.env.APP_URL || 'http://localhost:3000'}/reset-password?token=${resetToken}`);
+    const appUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const resetUrl = `${appUrl}/reset-password?token=${resetToken}`;
+    if (emailConfigured()) {
+      try {
+        const mail = passwordResetEmail(user.name || '', resetUrl, appUrl);
+        await sendEmail(email, mail.subject, mail.html, mail.text);
+      } catch (mailErr) {
+        // Never log the token/link. Generic response either way.
+        console.error('Password reset email failed:', (mailErr as Error).message);
+      }
+    } else if (process.env.NODE_ENV !== 'production') {
+      console.log('Password reset email not configured (set SMTP_USER/SMTP_PASS or RESEND_API_KEY).');
+    }
 
     res.json({ success: true });
   } catch (err) {
@@ -206,6 +218,9 @@ router.post('/forgot-password', async (req, res) => {
 router.post('/reset-password', async (req, res) => {
   try {
     const { token, password } = req.body;
+    if (!token || !password || String(password).length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    }
 
     const tokenSnapshot = await db.collection('passwordResetTokens').where('token', '==', token).get();
     if (tokenSnapshot.empty) {

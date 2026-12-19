@@ -11,6 +11,7 @@ import { formatSize } from '../lib/fileUtils';
 import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Avatar } from '../components/ui/Avatar';
+import { AvatarCropModal } from '../components/profile/AvatarCropModal';
 import { LogOut, User, Mail, Globe, Palette, Camera, HardDrive, ShieldCheck, Bell, Trash2, LayoutGrid, UploadCloud, ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -44,6 +45,7 @@ export function Profile() {
   const prefs = usePrefsStore();
   const [isSaved, setIsSaved] = useState(false);
   const [avatarMsg, setAvatarMsg] = useState('');
+  const [cropFile, setCropFile] = useState<File | null>(null);
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
   const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pwBusy, setPwBusy] = useState(false);
@@ -88,29 +90,21 @@ export function Profile() {
     e.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) { setAvatarMsg('Please choose an image file.'); return; }
-    const img = new Image();
-    img.onload = async () => {
-      const size = 256;
-      const canvas = document.createElement('canvas');
-      canvas.width = size; canvas.height = size;
-      const ctx = canvas.getContext('2d')!;
-      const scale = Math.max(size / img.width, size / img.height);
-      const w = img.width * scale, h = img.height * scale;
-      ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-      try {
-        const res = await fetch('/api/auth/profile', {
-          method: 'PATCH', credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ avatar: dataUrl }),
-        });
-        if (!res.ok) throw new Error();
-        if (user) setUser({ ...user, avatar: dataUrl });
-        setAvatarMsg('Profile photo updated.');
-      } catch { setAvatarMsg('Photo upload failed, try again.'); }
-      URL.revokeObjectURL(img.src);
-    };
-    img.src = URL.createObjectURL(file);
+    setCropFile(file);
+  };
+
+  const saveAvatar = async (dataUrl: string) => {
+    try {
+      const res = await fetch('/api/auth/profile', {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ avatar: dataUrl }),
+      });
+      if (!res.ok) throw new Error();
+      if (user) setUser({ ...user, avatar: dataUrl });
+      setAvatarMsg('Profile photo updated.');
+      setCropFile(null);
+    } catch { setAvatarMsg('Photo upload failed, try again.'); }
   };
 
   const changePassword = async () => {
@@ -147,6 +141,7 @@ export function Profile() {
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-8">
       <BackButton />
+      {cropFile && <AvatarCropModal file={cropFile} onCancel={() => setCropFile(null)} onSave={saveAvatar} />}
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-foreground">Profile Settings</h1>
         <p className="text-muted-foreground text-sm mt-1 font-medium">Manage your account details and preferences.</p>

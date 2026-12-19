@@ -1,4 +1,4 @@
-import { HTMLAttributes, forwardRef } from 'react';
+import { HTMLAttributes, forwardRef, useEffect, useState } from 'react';
 import { cn } from '../../lib/utils';
 
 export interface AvatarProps extends HTMLAttributes<HTMLDivElement> {
@@ -10,6 +10,9 @@ export interface AvatarProps extends HTMLAttributes<HTMLDivElement> {
 
 export const Avatar = forwardRef<HTMLDivElement, AvatarProps>(
   ({ className, src, alt, fallback, size = 'md', ...props }, ref) => {
+    const [imgError, setImgError] = useState(false);
+    useEffect(() => { setImgError(false); }, [src]);
+    const showImg = Boolean(src) && !imgError;
     const sizes = {
       sm: 'h-8 w-8 text-xs',
       md: 'h-10 w-10 text-sm',
@@ -26,19 +29,18 @@ export const Avatar = forwardRef<HTMLDivElement, AvatarProps>(
         )}
         {...props}
       >
-        {src ? (
+        {showImg ? (
           <img
             src={src}
             alt={alt}
-            className="aspect-square h-full w-full object-cover"
-            onError={(e) => {
-              (e.target as HTMLImageElement).style.display = 'none';
-            }}
+            className="absolute inset-0 h-full w-full object-cover"
+            onError={() => setImgError(true)}
           />
-        ) : null}
-        <span className="flex h-full w-full items-center justify-center font-medium text-muted-foreground uppercase">
-          {fallback}
-        </span>
+        ) : (
+          <span className="flex h-full w-full items-center justify-center font-medium text-muted-foreground uppercase">
+            {fallback}
+          </span>
+        )}
       </div>
     );
   }
