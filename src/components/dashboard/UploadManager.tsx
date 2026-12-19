@@ -16,6 +16,7 @@ export function UploadManager() {
   const [saved, setSaved] = useState(() => getSavedSessions());
   const fileRef = useRef<HTMLInputElement>(null);
   const [expanded, setExpanded] = useState(false);
+  const [showCompleted, setShowCompleted] = useState(false);
   const [hidden, setHidden] = useState(false);
   const doneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -89,8 +90,13 @@ export function UploadManager() {
               </p>
               <button aria-label="Close upload details" onClick={() => setExpanded(false)} className="w-7 h-7 rounded-full bg-white/50 dark:bg-white/10 flex items-center justify-center"><X className="w-4 h-4" /></button>
             </div>
+            {!allDone && active.length > 0 && (
+              <p className="mb-2 rounded-2xl bg-blue-600/10 px-3 py-2 text-[12px] font-extrabold text-blue-700 dark:text-blue-300">
+                {speed && speed > 0 ? `${formatSize(speed)}/s · ${fmtTime(eta)}` : 'Calculating speed…'} · {pct}% · {formatSize(uploadedBytes)} of {formatSize(totalBytes)}
+              </p>
+            )}
             <div className="space-y-2">
-              {visible.slice(0, 50).map(task => (
+              {[...tasks.filter(t=>t.status==='uploading'),...tasks.filter(t=>t.status==='paused'),...errors].slice(0, 6).map(task => (
                 <div key={task.id} className="rounded-2xl bg-white/45 dark:bg-white/5 border border-white/50 dark:border-white/10 p-2.5">
                   <div className="flex items-start gap-2">
                     <p className="flex-1 min-w-0 text-[13px] font-bold leading-snug break-all line-clamp-2" title={task.file.name}>{task.file.name}</p>
@@ -114,9 +120,14 @@ export function UploadManager() {
                 </div>
               ))}
             </div>
-            {visible.length > 50 && <p className="mt-2 text-[11px] font-bold text-muted-foreground">+{visible.length - 50} more files in queue</p>}
-            {!allDone && active.length > 0 && (
-              <p className="mt-2.5 text-[11px] font-bold text-blue-600">{speed && speed > 0 ? `${formatSize(speed)}/s · ${fmtTime(eta)}` : 'Calculating speed…'} · {formatSize(uploadedBytes)} of {formatSize(totalBytes)}</p>
+            {tasks.filter(t=>t.status==='pending').length > 0 && <p className="mt-2 text-[11px] font-bold text-muted-foreground">{tasks.filter(t=>t.status==='pending').length} files waiting in queue</p>}
+            {completed.length > 0 && (
+              <div className="mt-2">
+                <button onClick={() => setShowCompleted(v=>!v)} className="w-full rounded-2xl bg-emerald-500/10 px-3 py-2 text-left text-[12px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                  ✓ {completed.length} completed {showCompleted ? '▲' : '▼'}
+                </button>
+                {showCompleted && <div className="mt-1.5 space-y-1 max-h-32 overflow-y-auto">{completed.slice(-20).reverse().map(t=>(<p key={t.id} className="truncate rounded-xl bg-white/40 dark:bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold">✓ {t.file.name}</p>))}</div>}
+              </div>
             )}
           </motion.div>
         )}
