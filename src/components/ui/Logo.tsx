@@ -16,7 +16,7 @@ export function Logo({ size = 'md', tagline = false, className }: {
   return (
     <span className={cn('inline-flex flex-col', tagline ? 'items-center' : 'items-start', className)}>
       <span className="inline-flex items-center gap-2">
-        <img src="/logo-icon.png" alt="" aria-hidden className={cn(iconH, 'w-auto shrink-0 select-none')} draggable={false} />
+        <img src="/logo-icon.png" alt="" aria-hidden className={cn(iconH, 'aspect-square rounded-[22%] object-cover shrink-0 select-none shadow-sm')} draggable={false} />
         <span className={cn(text, 'font-extrabold tracking-tight leading-none whitespace-nowrap')}>
           <span className="text-[#0a1e5e] dark:text-white">MyCloud</span>
           <span className="bg-gradient-to-r from-blue-500 via-indigo-500 to-fuchsia-500 bg-clip-text text-transparent">Hub</span>
