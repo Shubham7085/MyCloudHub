@@ -95,3 +95,14 @@ export async function trashFile(file: SmartFile): Promise<boolean> {
   });
   return res.ok;
 }
+
+export async function batchDeleteFiles(driveId: string, fileIds: string[]): Promise<{ deleted: string[]; failed: string[] }> {
+  const res = await fetch(`/api/drives/${driveId}/files/batch-delete`, {
+    method: 'POST', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fileIds }),
+  });
+  if (!res.ok) return { deleted: [], failed: fileIds };
+  const data = await res.json().catch(() => ({}));
+  return { deleted: data.deleted || [], failed: data.failed || [] };
+}

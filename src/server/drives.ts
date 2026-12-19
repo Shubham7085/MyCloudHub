@@ -544,6 +544,47 @@ router.delete('/:id/files/:fileId', requireAuth, async (req: AuthRequest, res) =
   }
 });
 
+// Batch permanent delete: up to 100 files, 10 concurrent Drive calls with
+// exponential backoff on rate-limit / transient errors.
+router.post('/:id/files/batch-delete', requireAuth, async (req: AuthRequest, res) => {
+  const fileIds: string[] = Array.isArray(req.body?.fileIds)
+    ? req.body.fileIds.filter((x: any) => typeof x === 'string' && x).slice(0, 100) : [];
+  if (!fileIds.length) return res.status(400).json({ error: 'fileIds required' });
+  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
+  const driveRecord = driveDoc.data()!;
+  if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
+  try {
+    const drive = google.drive({ version: 'v3', auth: getDriveAuth(req, driveDoc, driveRecord) });
+    const deleted: string[] = []; const failed: string[] = [];
+    const queue = [...fileIds];
+    const isRetryable = (e: any) => {
+      const code = e?.code || e?.response?.status;
+      const reason = e?.errors?.[0]?.reason || '';
+      return code === 429 || code >= 500 || reason === 'rateLimitExceeded' || reason === 'userRateLimitExceeded';
+    };
+    const worker = async () => {
+      for (;;) {
+        const fileId = queue.shift(); if (!fileId) return;
+        let ok = false;
+        for (let attempt = 0; attempt < 4 && !ok; attempt++) {
+          try { await drive.files.delete({ fileId }); ok = true; }
+          catch (e: any) {
+            if (e?.code === 404) { ok = true; break; } // already gone
+            if (!isRetryable(e) || attempt === 3) break;
+            await new Promise(r => setTimeout(r, 500 * 2 ** attempt + Math.random() * 300));
+          }
+        }
+        (ok ? deleted : failed).push(fileId);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(10, fileIds.length) }, worker));
+    res.json({ success: true, deleted, failed });
+  } catch (error: any) {
+    await sendDriveError(res, error, driveDoc, 'Failed to delete files');
+  }
+});
+
 // Permanent delete (used by trash auto-delete)
 router.delete('/:id/files/:fileId/permanent', requireAuth, async (req: AuthRequest, res) => {
   const driveDoc = await db.collection('drives').doc(req.params.id).get();

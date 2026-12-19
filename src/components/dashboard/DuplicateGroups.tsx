@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react';
 import { CheckCheck, HardDrive, Trash2, X } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { formatSize, formatDate, getFileIcon, driveThumbUrl } from '../../lib/fileUtils';
-import { DuplicateGroup, SmartFile, trashFile } from '../../lib/smartFiles';
+import { DuplicateGroup, SmartFile, batchDeleteFiles } from '../../lib/smartFiles';
 import { toast, confirmDialog } from '../../store/toastStore';
-import { notifyDone } from '../../lib/notify';
+import { notifyDone, notifyProgress, clearProgress } from '../../lib/notify';
 
 const keyOf = (f: SmartFile) => `${f.driveId}-${f.id}`;
 // Keep the earliest copy in each group; everything after it is "extra".
@@ -13,6 +13,7 @@ const sorted = (g: DuplicateGroup) => [...g.files].sort((a, b) => (a.modifiedTim
 export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[]; onDeleted: (keys: Set<string>) => void }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number; freed: number; totalSize: number } | null>(null);
   const all = useMemo(() => groups.flatMap(g => sorted(g)), [groups]);
   const extra = useMemo(() => groups.flatMap(g => sorted(g).slice(1)), [groups]);
   const selectedFiles = all.filter(f => selected.has(keyOf(f)));
@@ -32,15 +33,45 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
       'Delete permanently');
     if (!ok) return;
     setBusy(true);
-    const done = new Set<string>(); let failed = 0;
-    for (const f of selectedFiles) {
-      try { if (await trashFile(f)) done.add(keyOf(f)); else failed++; } catch { failed++; }
-    }
-    setBusy(false);
+    const total = selectedFiles.length; const totalSize = selectedSize;
+    const done = new Set<string>(); let failed = 0; let finished = 0; let freed = 0;
+    const report = (force = false) => {
+      const pct = total ? Math.round((finished / total) * 100) : 100;
+      setProgress({ done: finished, total, freed, totalSize });
+      notifyProgress('duplicates', 'Deleting duplicates',
+        `${pct}% · Deleting ${finished} of ${total} · ${formatSize(freed)} freed · ${total - finished} remaining`, pct, force);
+    };
+    report(true);
+    // Group by drive, send chunks of 10 to the server batch endpoint
+    // (10 concurrent Drive deletes server-side), 4 chunk requests at once.
+    const byId = new Map(selectedFiles.map(f => [f.id, f]));
+    const chunks: { driveId: string; files: SmartFile[] }[] = [];
+    const perDrive = new Map<string, SmartFile[]>();
+    for (const f of selectedFiles) perDrive.set(f.driveId, [...(perDrive.get(f.driveId) || []), f]);
+    for (const [driveId, files] of perDrive)
+      for (let i = 0; i < files.length; i += 10) chunks.push({ driveId, files: files.slice(i, i + 10) });
+    const queue = [...chunks];
+    const worker = async () => {
+      for (;;) {
+        const chunk = queue.shift(); if (!chunk) return;
+        let deleted: string[] = [];
+        try { deleted = (await batchDeleteFiles(chunk.driveId, chunk.files.map(f => f.id))).deleted; }
+        catch { deleted = []; }
+        for (const f of chunk.files) {
+          if (deleted.includes(f.id)) { done.add(keyOf(f)); freed += parseInt(f.size || '0', 10) || 0; }
+          else failed++;
+          finished++;
+        }
+        report();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, chunks.length) }, worker));
+    report(true); clearProgress('duplicates');
+    setBusy(false); setProgress(null);
     setSelected(new Set());
     if (done.size) onDeleted(done);
     notifyDone(failed ? 'Duplicates cleanup' : 'Duplicates removed',
-      `${done.size} duplicate${done.size === 1 ? '' : 's'} permanently deleted (${formatSize(selectedSize)} freed)${failed ? `, ${failed} could not be deleted` : ''}.`,
+      `${done.size} duplicate${done.size === 1 ? '' : 's'} permanently deleted (${formatSize(freed)} freed)${failed ? `, ${failed} could not be deleted` : ''}.`,
       failed ? 'error' : 'success', 'duplicates');
   };
 
@@ -103,12 +134,31 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
       })}
       <p className="text-[11px] text-muted-foreground">Duplicate means the same content (checksum) or the same name and size, across all drives. Deleting is permanent and cannot be undone.</p>
 
-      {selected.size > 0 && (
-        <div className="fixed left-1/2 -translate-x-1/2 bottom-24 md:bottom-8 z-40 glass rounded-full shadow-2xl px-4 py-2.5 flex items-center gap-3 max-w-[94vw]">
-          <span className="text-sm font-bold whitespace-nowrap">{selected.size} selected • {formatSize(selectedSize)}</span>
-          <Button size="sm" variant="destructive" className="gap-1.5 rounded-full" disabled={busy} onClick={bulkDelete}>
-            <Trash2 className="w-4 h-4" /> {busy ? 'Deleting…' : 'Delete permanently'}
-          </Button>
+      {(selected.size > 0 || progress) && (
+        <div className="fixed left-1/2 -translate-x-1/2 bottom-24 md:bottom-8 z-40 glass rounded-3xl shadow-2xl px-4 py-3 w-[min(94vw,26rem)]">
+          {progress ? (
+            <div>
+              <div className="flex items-center justify-between gap-2 text-sm font-bold">
+                <span>Deleting {progress.done} of {progress.total}</span>
+                <span>{progress.total ? Math.round((progress.done / progress.total) * 100) : 100}%</span>
+              </div>
+              <div className="mt-2 h-2.5 rounded-full bg-muted overflow-hidden" role="progressbar"
+                aria-valuenow={progress.total ? Math.round((progress.done / progress.total) * 100) : 100} aria-valuemin={0} aria-valuemax={100}>
+                <div className="h-full rounded-full bg-gradient-to-r from-blue-500 via-indigo-500 to-fuchsia-500 transition-all duration-300"
+                  style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 100}%` }} />
+              </div>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                {formatSize(progress.freed)} freed of {formatSize(progress.totalSize)} • {progress.total - progress.done} remaining
+              </p>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm font-bold whitespace-nowrap">{selected.size} selected • {formatSize(selectedSize)}</span>
+              <Button size="sm" variant="destructive" className="gap-1.5 rounded-full" disabled={busy} onClick={bulkDelete}>
+                <Trash2 className="w-4 h-4" /> Delete permanently
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </div>
