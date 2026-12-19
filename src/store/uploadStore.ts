@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { toast } from './toastStore';
 import { maybeAnalyzeUploaded } from '../lib/aiClient';
-import { notifyDone, notifySystem } from '../lib/notify';
+import { notifyDone, notifyProgress, clearProgress, fmtBytes, fmtEta } from '../lib/notify';
 
 export const MAX_UPLOAD_FILES = 1000;
 export const UPLOAD_CONCURRENCY = 4;
@@ -43,6 +43,27 @@ export const getSavedSessions = (): SavedSession[] => { try { return (JSON.parse
 const saveSession = (x: SavedSession) => { try { localStorage.setItem(LS_KEY, JSON.stringify([...getSavedSessions().filter(y => !(y.name === x.name && y.size === x.size)), x].slice(-50))); } catch {} };
 const dropSession = (name: string, size: number) => { try { localStorage.setItem(LS_KEY, JSON.stringify(getSavedSessions().filter(y => !(y.name === name && y.size === size)))); } catch {} };
 
+
+// Current upload batch for the ongoing progress notification.
+let batchIds = new Set<string>();
+function reportUploadProgress(tasks: UploadTask[], force = false) {
+  const batch = tasks.filter(t => batchIds.has(t.id) && t.status !== 'canceled');
+  if (!batch.length) return;
+  const active = batch.filter(t => t.status === 'pending' || t.status === 'uploading' || t.status === 'paused');
+  if (!active.length) return;
+  const total = batch.reduce((a, t) => a + t.totalBytes, 0);
+  const uploaded = batch.reduce((a, t) => a + (t.status === 'completed' ? t.totalBytes : Math.min(t.uploadedBytes, t.totalBytes)), 0);
+  const pct = total > 0 ? Math.min(99, Math.floor((uploaded / total) * 100)) : 0;
+  const done = batch.filter(t => t.status === 'completed').length;
+  const failed = batch.filter(t => t.status === 'error').length;
+  const speed = batch.filter(t => t.status === 'uploading').reduce((a, t) => a + (t.speed || 0), 0);
+  const eta = speed > 0 ? (total - uploaded) / speed : undefined;
+  const paused = !batch.some(t => t.status === 'uploading') && batch.some(t => t.status === 'paused');
+  const title = paused ? 'Upload paused' : batch.length === 1 ? `Uploading ${batch[0].file.name}` : 'Uploading files';
+  const body = `${pct}% · ${fmtBytes(uploaded)} of ${fmtBytes(total)} · ${done} of ${batch.length} file${batch.length === 1 ? '' : 's'} done${failed ? ` · ${failed} failed` : ''}${speed > 0 && !paused ? ` · ${fmtBytes(speed)}/s` : ''}${paused ? '' : fmtEta(eta)}`;
+  notifyProgress('uploads', title, body, pct, force);
+}
+
 export const useUploadStore = create<UploadState>((set, get) => ({
   tasks: [],
 
@@ -60,9 +81,12 @@ export const useUploadStore = create<UploadState>((set, get) => ({
       uploadUrl: saved.find(x => x.name === file.name && x.size === file.size)?.uploadUrl,
     }));
     if (newTasks.some(t => t.uploadUrl)) toast('The earlier upload will resume from where it stopped.', 'info');
+    if (!get().tasks.some(t => t.status === 'pending' || t.status === 'uploading' || t.status === 'paused')) batchIds = new Set();
+    newTasks.forEach(t => batchIds.add(t.id));
     set(state => ({ tasks: [...state.tasks, ...newTasks] }));
     if (accepted.length > UPLOAD_CONCURRENCY) toast(`${accepted.length} files queued — ${UPLOAD_CONCURRENCY} will upload at a time.`, 'info');
     get().pumpQueue();
+    reportUploadProgress(get().tasks, true);
     return { added: accepted.length, skipped };
   },
 
@@ -88,6 +112,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'paused' } : t)
       }));
       get().pumpQueue();
+      reportUploadProgress(get().tasks, true);
     }
   },
 
@@ -202,6 +227,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         tasks: state.tasks.map(t => t.id === id ? { ...t, status: 'canceled' } : t)
       }));
       get().pumpQueue();
+      reportUploadProgress(get().tasks, true);
     }
   },
 
@@ -231,6 +257,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
         return t;
       })
     }));
+    reportUploadProgress(get().tasks);
   },
 
   setTaskStatus: (id, status, error) => {
@@ -246,17 +273,20 @@ export const useUploadStore = create<UploadState>((set, get) => ({
     if (t0 && !wasFinal && (status === 'completed' || status === 'error')) {
       const tasks = get().tasks;
       const active = tasks.filter(t => t.status === 'pending' || t.status === 'uploading' || t.status === 'paused').length;
-      const done = tasks.filter(t => t.status === 'completed').length;
-      const failed = tasks.filter(t => t.status === 'error').length;
+      const done = tasks.filter(t => batchIds.has(t.id) && t.status === 'completed').length;
+      const failed = tasks.filter(t => batchIds.has(t.id) && t.status === 'error').length;
       if (status === 'error') {
         notifyDone('Upload failed', `Upload failed: ${t0.file.name}${error ? ` — ${error}` : ''}`, 'error', `up-${id}`);
+        if (active > 0) reportUploadProgress(tasks, true);
       } else if (active === 0) {
         const body = done === 1 && failed === 0 ? `Upload complete: ${t0.file.name}`
           : `Uploads finished: ${done} uploaded${failed ? `, ${failed} failed` : ''}.`;
         notifyDone(failed ? 'Uploads finished' : 'Upload complete', body, failed ? 'error' : 'success', 'uploads');
       } else {
         toast(`Uploaded: ${t0.file.name} (${done} done, ${active} remaining)`, 'success');
+        reportUploadProgress(tasks, true);
       }
+      if (active === 0) clearProgress('uploads');
     }
   }
 }));

@@ -137,7 +137,7 @@ export function Profile() {
     if (perm === 'unsupported') { toast('This browser does not support notifications. In-app messages will still be shown.', 'error'); prefs.setPrefs({ notifications: false }); return; }
     if (perm !== 'granted') { toast('Notifications are blocked in the browser. Allow them in the site settings, then turn this on again.', 'error'); prefs.setPrefs({ notifications: false }); return; }
     prefs.setPrefs({ notifications: true });
-    toast('Notifications are on. You will be notified when uploads and downloads finish.', 'success');
+    toast('Notifications are on. You will see live progress and completion notifications for uploads and downloads.', 'success');
     setTimeout(() => void notifySystem('MyCloudHub', 'Notifications are on.'), 50);
   };
 
