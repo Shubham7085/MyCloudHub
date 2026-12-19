@@ -1,13 +1,23 @@
-import { MoreVertical, Folder } from 'lucide-react';
+import { MoreVertical, Folder, Check } from 'lucide-react';
+import { useRef } from 'react';
 import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl, directThumbUrl } from '../../lib/fileUtils';
 
-export function FileListItem({ file, driveId, onClick, onActions }: {
+export function FileListItem({ file, driveId, onClick, onActions, selected, selectMode, onLongPress }: {
   file: any; driveId?: string; onClick: () => void; onActions: () => void;
+  selected?: boolean; selectMode?: boolean; onLongPress?: () => void;
 }) {
+  const timer = useRef<any>(null); const longFired = useRef(false);
   const thumb = directThumbUrl({...file, driveId: driveId || file.driveId}, 300);
   const showThumb = thumb && (file.mimeType?.includes('image') || file.mimeType?.includes('video'));
   return (
-    <div onClick={onClick} className="glass rounded-[1.4rem] px-3 py-2.5 flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-transform h-full">
+    <div onClick={() => { if (!longFired.current) onClick(); longFired.current = false; }}
+      onPointerDown={() => { if (!onLongPress) return; longFired.current = false; timer.current = setTimeout(() => { longFired.current = true; navigator.vibrate?.(30); onLongPress(); }, 500); }}
+      onPointerUp={() => clearTimeout(timer.current)} onPointerLeave={() => clearTimeout(timer.current)} onPointerCancel={() => clearTimeout(timer.current)}
+      onContextMenu={(e) => { if (onLongPress) { e.preventDefault(); onLongPress(); } }}
+      className={`glass rounded-[1.4rem] px-3 py-2.5 flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-transform h-full select-none ${selected ? 'ring-2 ring-violet-500 bg-violet-500/10' : ''}`}>
+      {selectMode && (
+        <span className={`w-6 h-6 shrink-0 rounded-full border-2 flex items-center justify-center ${selected ? 'bg-violet-600 border-violet-600 text-white' : 'border-muted-foreground/40 text-transparent'}`}><Check className="w-4 h-4" /></span>
+      )}
       {showThumb ? (
         <img src={thumb} alt="" loading="lazy" referrerPolicy="no-referrer"
           onError={(e: any) => { e.currentTarget.style.display = 'none'; }}

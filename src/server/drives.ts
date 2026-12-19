@@ -623,6 +623,63 @@ router.patch('/:id/files/:fileId/rename', requireAuth, async (req: AuthRequest, 
   }
 });
 
+// 10b. Star / unstar a file
+router.patch('/:id/files/:fileId/star', requireAuth, async (req: AuthRequest, res) => {
+  const starred = req.body?.starred === true;
+  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
+  const driveRecord = driveDoc.data()!;
+  if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
+  try {
+    const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
+    const drive = google.drive({ version: 'v3', auth: oauth2Client });
+    await drive.files.update({ fileId: req.params.fileId, requestBody: { starred } });
+    res.json({ success: true, starred });
+  } catch (error: any) {
+    await sendDriveError(res, error, driveDoc, 'Failed to update star');
+  }
+});
+
+
+// Copy / move / details (file-manager actions)
+async function ownedDrive(req: AuthRequest, id: string) {
+  const doc = await db.collection('drives').doc(id).get();
+  if (!doc.exists || doc.data()!.user_id !== req.user!.id) return null;
+  return { doc, record: doc.data()!, drive: google.drive({ version: 'v3', auth: getDriveAuth(req, doc, doc.data()!) }) };
+}
+router.get('/:id/files/:fileId/details', requireAuth, async (req: AuthRequest, res) => {
+  const src = await ownedDrive(req, req.params.id);
+  if (!src) return res.status(404).json({ error: 'Drive not found' });
+  try {
+    const r = await src.drive.files.get({ fileId: req.params.fileId, fields: 'id,name,mimeType,size,createdTime,modifiedTime,starred,trashed,parents,webViewLink,owners(displayName,emailAddress),lastModifyingUser(displayName),md5Checksum,version,shared' });
+    res.json({ file: r.data });
+  } catch (error: any) { await sendDriveError(res, error, src.doc, 'Failed to load details'); }
+});
+router.post('/:id/files/:fileId/copy', requireAuth, async (req: AuthRequest, res) => {
+  const { destDriveId, destFolderId = 'root', move = false } = req.body || {};
+  if (typeof destDriveId !== 'string' || (destFolderId !== 'root' && !validDriveId(destFolderId))) return res.status(400).json({ error: 'Invalid destination' });
+  const src = await ownedDrive(req, req.params.id);
+  const dst = await ownedDrive(req, destDriveId);
+  if (!src || !dst) return res.status(404).json({ error: 'Drive not found' });
+  try {
+    const meta = (await src.drive.files.get({ fileId: req.params.fileId, fields: 'id,name,mimeType,parents,size' })).data;
+    if (meta.mimeType === 'application/vnd.google-apps.folder') return res.status(400).json({ error: 'Folders cannot be copied or moved yet — open the folder and select its files.' });
+    let created: any;
+    if (destDriveId === req.params.id && !move) {
+      created = (await src.drive.files.copy({ fileId: req.params.fileId, requestBody: { name: meta.name, parents: [destFolderId] }, fields: 'id,name' })).data;
+    } else if (destDriveId === req.params.id && move) {
+      const prev = (meta.parents || []).join(',');
+      created = (await src.drive.files.update({ fileId: req.params.fileId, addParents: destFolderId, removeParents: prev || undefined, fields: 'id,name,parents' })).data;
+    } else {
+      if (Number(meta.size || 0) > 500 * 1024 * 1024) return res.status(400).json({ error: 'Cross-drive copy is limited to 500 MB per file.' });
+      const dl: any = await src.drive.files.get({ fileId: req.params.fileId, alt: 'media' }, { responseType: 'stream' });
+      created = (await dst.drive.files.create({ requestBody: { name: meta.name, parents: [destFolderId] }, media: { mimeType: meta.mimeType || 'application/octet-stream', body: dl.data }, fields: 'id,name' })).data;
+      if (move) await src.drive.files.delete({ fileId: req.params.fileId });
+    }
+    res.json({ success: true, file: created, moved: !!move });
+  } catch (error: any) { await sendDriveError(res, error, src.doc, move ? 'Failed to move file' : 'Failed to copy file'); }
+});
+
 // 11. Create folder
 router.post('/:id/folders', requireAuth, async (req: AuthRequest, res) => {
   const { name, parentId = 'root' } = req.body;

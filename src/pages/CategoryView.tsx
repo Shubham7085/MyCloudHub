@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { toast, confirmDialog } from '../store/toastStore';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Image as ImageIcon, Video, FileText, Music, FileUp, Copy, Trash2, HardDrive, Inbox, Sparkles } from 'lucide-react';
+import { Image as ImageIcon, Video, FileText, Music, FileUp, Copy, Trash2, HardDrive, Inbox, Sparkles, MoreVertical } from 'lucide-react';
 import { FileFilterBar } from '../components/dashboard/FileFilterBar';
 import { applyFileFilters, defaultFilters, FileFilterState } from '../lib/fileFilters';
 import { analyzeImageFile } from '../lib/aiClient';
@@ -12,6 +12,7 @@ import { BackButton } from '../components/ui/BackButton';
 import { Button } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
+import { FileActionModal } from '../components/dashboard/FileActionModal';
 import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl } from '../lib/fileUtils';
 import { fetchAllDriveFiles, filterByCategory, findDuplicateGroups, trashFile, SmartFile, SmartCategoryKey } from '../lib/smartFiles';
 
@@ -33,6 +34,7 @@ export function CategoryView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [previewFile, setPreviewFile] = useState<PreviewableFile | null>(null);
+  const [actionFile, setActionFile] = useState<SmartFile | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [filters, setFilters] = useState<FileFilterState>(defaultFilters);
   const [analyzingId, setAnalyzingId] = useState<string | null>(null);
@@ -141,6 +143,11 @@ export function CategoryView() {
           {deletingId === `${file.driveId}-${file.id}` ? '...' : 'Delete'}
         </Button>
       )}
+      <button type="button" aria-label={`Actions for ${file.name}`} title="File actions"
+        onClick={(e) => { e.stopPropagation(); setActionFile(file); }}
+        className="w-10 h-10 -mr-1 shrink-0 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted active:scale-90 transition-transform">
+        <MoreVertical className="w-5 h-5" />
+      </button>
     </div>
   );
 
@@ -201,6 +208,20 @@ export function CategoryView() {
         </>
       )}
 
+      <FileActionModal isOpen={!!actionFile} onClose={() => setActionFile(null)} file={actionFile} driveId={actionFile?.driveId || ''}
+        onPreview={() => actionFile && handleFileClick(actionFile)}
+        onRename={async (fileId, newName) => {
+          const res = await fetch(`/api/drives/${actionFile?.driveId}/files/${fileId}/rename`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: newName }), credentials: 'include' });
+          if (!res.ok) { toast('Rename failed. Please try again.', 'error'); return; }
+          setAllFiles(prev => prev.map(f => f.id === fileId && f.driveId === actionFile?.driveId ? { ...f, name: newName } : f));
+          toast('Renamed.');
+        }}
+        onDelete={async (fileId) => {
+          const res = await fetch(`/api/drives/${actionFile?.driveId}/files/${fileId}`, { method: 'DELETE', credentials: 'include' });
+          if (!res.ok) { toast('Delete failed. Please try again.', 'error'); return; }
+          setAllFiles(prev => prev.filter(f => !(f.id === fileId && f.driveId === actionFile?.driveId)));
+          toast('Deleted permanently.');
+        }} />
       <FilePreviewModal file={previewFile} files={files.filter((f:any) => f.mimeType?.includes('image') || f.mimeType?.includes('video'))} onClose={() => setPreviewFile(null)} />
     </div>
   );

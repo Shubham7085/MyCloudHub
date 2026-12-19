@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, useEffect, useCallback } from 'react';
 import { toast, promptDialog } from '../store/toastStore';
 import { RecentFileItem } from '../components/dashboard/RecentFileItem';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
+import { FileActionModal } from '../components/dashboard/FileActionModal';
 import { Button } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Upload, Plus, FolderPlus, ArrowUpRight, Inbox, Folder, DownloadCloud, Image as ImageIcon, Video, FileText, Music, FileUp, Copy, Cloud, ChevronRight } from 'lucide-react';
@@ -35,6 +36,7 @@ export function Dashboard() {
   const [rootFolders, setRootFolders] = useState<RootFolder[]>([]);
   const [foldersLoading, setFoldersLoading] = useState(false);
   const [previewFile, setPreviewFile] = useState<PreviewableFile | null>(null);
+  const [actionFile, setActionFile] = useState<DriveFile | null>(null);
 
   useEffect(() => { fetchDrives(); }, [fetchDrives]);
 
@@ -275,7 +277,7 @@ export function Dashboard() {
               {recentFiles.slice(0, 8).map(file => (
                 <RecentFileItem key={`${file.driveId}-${file.id}`} name={file.name} size={file.size ? parseInt(file.size, 10) : 0}
                   modifiedAt={new Date(file.modifiedTime)} type={getRecentFileType(file.mimeType)} driveName={file.driveName}
-                  thumbnailUrl={directThumbUrl(file, 300)} onClick={() => handleRecentFileClick(file)} />
+                  thumbnailUrl={directThumbUrl(file, 300)} onClick={() => handleRecentFileClick(file)} onActions={() => setActionFile(file)} />
               ))}
             </div>
           ))}
@@ -315,6 +317,20 @@ export function Dashboard() {
         </section>
       )}
 
+      <FileActionModal isOpen={!!actionFile} onClose={() => setActionFile(null)} file={actionFile} driveId={actionFile?.driveId || ''}
+        onPreview={() => actionFile && handleRecentFileClick(actionFile)}
+        onRename={async (fileId, newName) => {
+          const res = await fetch(`/api/drives/${actionFile?.driveId}/files/${fileId}/rename`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: newName }), credentials: 'include' });
+          if (!res.ok) { toast('Rename failed. Please try again.', 'error'); return; }
+          setRecentFiles(prev => prev.map(f => f.id === fileId && f.driveId === actionFile?.driveId ? { ...f, name: newName } : f));
+          toast('Renamed.');
+        }}
+        onDelete={async (fileId) => {
+          const res = await fetch(`/api/drives/${actionFile?.driveId}/files/${fileId}`, { method: 'DELETE', credentials: 'include' });
+          if (!res.ok) { toast('Delete failed. Please try again.', 'error'); return; }
+          setRecentFiles(prev => prev.filter(f => !(f.id === fileId && f.driveId === actionFile?.driveId)));
+          toast('Deleted permanently.');
+        }} />
       <FilePreviewModal file={previewFile} files={recentFiles.filter(f => f.mimeType.includes('image') || f.mimeType.includes('video'))} onClose={() => setPreviewFile(null)} />
     </div>
   );

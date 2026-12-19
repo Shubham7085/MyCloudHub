@@ -135,7 +135,14 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
                       ) : getFileIcon(file.mimeType)}
                     </div>
                     <div className="p-3">
-                      <p className="text-[13px] font-bold leading-snug break-all line-clamp-2" title={file.name}>{file.name}</p>
+                      <div className="flex items-start justify-between gap-1">
+                        <p className="text-[13px] font-bold leading-snug break-all line-clamp-2 flex-1" title={file.name}>{file.name}</p>
+                        <button type="button" aria-label={`Actions for ${file.name}`} title="File actions"
+                          onClick={(e) => { e.stopPropagation(); setSelectedActionFile(file); }}
+                          className="w-9 h-9 -mt-1.5 -mr-1.5 shrink-0 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted active:scale-90 transition-transform">
+                          <MoreVertical className="w-4 h-4" />
+                        </button>
+                      </div>
                       <p className="text-[11px] text-muted-foreground mt-1">{formatSize(file.size)} · {formatDate(file.modifiedTime)}</p>
                     </div>
                   </div>
@@ -162,8 +169,15 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
         onClose={() => setSelectedActionFile(null)}
         file={selectedActionFile}
         driveId={selectedActionFile?.driveId || ''}
-        onRename={async () => {}} // Disabled for cross-drive view for simplicity
-        onDelete={async () => {}} // Disabled for cross-drive view for simplicity
+        onPreview={() => selectedActionFile && handleFileClick(selectedActionFile)}
+        onRename={async (fileId, newName) => {
+          const res = await fetch(`/api/drives/${selectedActionFile?.driveId}/files/${fileId}/rename`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: newName }), credentials: 'include' });
+          if (res.ok) setFiles(prev => prev.map(f => f.id === fileId && f.driveId === selectedActionFile?.driveId ? { ...f, name: newName } : f));
+        }}
+        onDelete={async (fileId) => {
+          const res = await fetch(`/api/drives/${selectedActionFile?.driveId}/files/${fileId}`, { method: 'DELETE', credentials: 'include' });
+          if (res.ok) setFiles(prev => prev.filter(f => !(f.id === fileId && f.driveId === selectedActionFile?.driveId)));
+        }}
       />
 
       <FilePreviewModal file={previewFile} files={sortedFiles.filter((f:any) => f.mimeType?.includes('image') || f.mimeType?.includes('video'))} onClose={() => setPreviewFile(null)} />

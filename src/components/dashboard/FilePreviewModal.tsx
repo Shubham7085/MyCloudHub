@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { X as CloseIcon, ExternalLink, File as FileIcon, ArrowLeft, ChevronLeft, ChevronRight, Download, Image as ImageIcon } from 'lucide-react';
+import { X as CloseIcon, ExternalLink, File as FileIcon, ArrowLeft, ChevronLeft, ChevronRight, Download, Image as ImageIcon, Share2, Trash2, Edit2, Star } from 'lucide-react';
+import { toast, confirmDialog, promptDialog } from '../../store/toastStore';
 import { downloadWithNotification } from '../../lib/download';
 import { useEffect, useRef, useState, useCallback, type TouchEvent as ReactTouchEvent } from 'react';
 import { Button } from '../ui/Button';
@@ -8,7 +9,7 @@ import { needsThumbPreview, driveThumbUrl, directThumbUrl, formatSize, formatDat
 export interface PreviewableFile {
   id: string; name: string; mimeType?: string; size?: string;
   thumbnailLink?: string; webViewLink?: string; driveId?: string; modifiedTime?: string;
-  aiCaption?: string; aiTags?: string[];
+  aiCaption?: string; aiTags?: string[]; starred?: boolean;
 }
 interface Props { file: PreviewableFile | null; files?: PreviewableFile[]; onClose: () => void; }
 
@@ -22,13 +23,17 @@ const originalSrcOf = (f: PreviewableFile) =>
   needsThumbPreview(f.mimeType, f.name) ? thumbSrcOf(f, 2048) : (streamUrlOf(f) || thumbSrcOf(f, 2048));
 
 export function FilePreviewModal({ file, files, onClose }: Props) {
-  const list = files && files.length ? files : (file ? [file] : []);
+  const [removed, setRemoved] = useState<Record<string,boolean>>({});
+  const rawList = files && files.length ? files : (file ? [file] : []);
+  const list = rawList.filter(f => !removed[`${f.driveId}-${f.id}`]);
   const [index, setIndex] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [failed, setFailed] = useState<Record<string, boolean>>({});
   const [hd, setHd] = useState<Record<string, boolean>>({});
   const [loaded, setLoaded] = useState<Record<string, boolean>>({});
   const [aiIndex, setAiIndex] = useState<Record<string,{caption:string;tags:string[]}>>({});
+  const [overrides, setOverrides] = useState<Record<string,{name?:string;starred?:boolean}>>({});
+  const [busy, setBusy] = useState('');
   const pushedRef = useRef(false);
   const onCloseRef = useRef(onClose); onCloseRef.current = onClose;
   const touchRef = useRef<{ x: number; y: number; dist: number } | null>(null);
@@ -89,7 +94,9 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   }, [index, list.length]);
 
   if (!file || !list.length) return null;
-  const current = list[Math.min(index, list.length - 1)] || file;
+  const baseCurrent = list[Math.min(index, list.length - 1)] || file;
+  const ov = overrides[`${baseCurrent.driveId}-${baseCurrent.id}`] || {};
+  const current = { ...baseCurrent, name: ov.name || baseCurrent.name, starred: ov.starred ?? baseCurrent.starred };
   const isImage = current.mimeType?.includes('image');
   const isVideo = current.mimeType?.includes('video');
   const isDoc = /pdf|text\/|application\/json/.test(current.mimeType || '');
@@ -126,10 +133,62 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
     lastTapRef.current = now;
   };
 
+  const keyOf = (f: PreviewableFile) => `${f.driveId}-${f.id}`;
+  const doShare = async () => {
+    if (!current.driveId || busy) return; setBusy('share');
+    try {
+      const r = await fetch(`/api/drives/${current.driveId}/files/${current.id}/share`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ days: 7, name: current.name }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.url) throw new Error(d.error || 'Share failed');
+      if (navigator.share) { try { await navigator.share({ title: current.name, url: d.url }); } catch { /* user cancelled */ } }
+      else { await navigator.clipboard.writeText(d.url).catch(() => {}); toast('Share link copied — preview opens first.', 'success'); }
+    } catch (e: any) { toast(e?.message || 'Could not create share link.', 'error'); }
+    finally { setBusy(''); }
+  };
+  const doDelete = async () => {
+    if (!current.driveId || busy) return;
+    if (!(await confirmDialog(`Permanently delete "${current.name}"?`, 'This cannot be undone — it will not go to trash.', 'Delete permanently'))) return;
+    setBusy('delete');
+    try {
+      const r = await fetch(`/api/drives/${current.driveId}/files/${current.id}`, { method: 'DELETE', credentials: 'include' });
+      if (!r.ok) throw new Error('Delete failed');
+      toast('Deleted permanently.', 'success');
+      const wasLast = list.length <= 1;
+      setRemoved(m => ({ ...m, [keyOf(current)]: true }));
+      setIndex(i => Math.max(0, Math.min(i, list.length - 2)));
+      if (wasLast) handleClose();
+    } catch { toast('Could not delete. Please try again.', 'error'); }
+    finally { setBusy(''); }
+  };
+  const doRename = async () => {
+    if (!current.driveId || busy) return;
+    const name = await promptDialog('Rename file', current.name);
+    if (!name?.trim() || name.trim() === current.name) return;
+    setBusy('rename');
+    try {
+      const r = await fetch(`/api/drives/${current.driveId}/files/${current.id}/rename`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.trim() }), credentials: 'include' });
+      if (!r.ok) throw new Error('Rename failed');
+      setOverrides(m => ({ ...m, [keyOf(current)]: { ...m[keyOf(current)], name: name.trim() } }));
+      toast('Renamed.', 'success');
+    } catch { toast('Rename failed. Please try again.', 'error'); }
+    finally { setBusy(''); }
+  };
+  const doStar = async () => {
+    if (!current.driveId || busy) return; setBusy('star');
+    const next = !current.starred;
+    try {
+      const r = await fetch(`/api/drives/${current.driveId}/files/${current.id}/star`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ starred: next }), credentials: 'include' });
+      if (!r.ok) throw new Error('Star failed');
+      setOverrides(m => ({ ...m, [keyOf(current)]: { ...m[keyOf(current)], starred: next } }));
+      toast(next ? 'Starred.' : 'Star removed.', 'success');
+    } catch { toast('Could not update star.', 'error'); }
+    finally { setBusy(''); }
+  };
+
   return (
     <AnimatePresence>
       <div className="fixed inset-0 z-[100] bg-black/95 select-none" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
-        <div className="absolute top-0 left-0 right-0 z-10 flex items-center justify-between gap-2 p-3 bg-gradient-to-b from-black/70 to-transparent">
+        <div className="absolute top-0 left-0 right-0 z-20 flex items-center justify-between gap-2 p-3 bg-gradient-to-b from-black/70 to-transparent">
           <Button variant="ghost" className="text-white hover:bg-white/20 gap-1.5 h-10 pl-2.5 pr-3.5 rounded-full bg-white/10" onClick={handleClose} aria-label="Back">
             <ArrowLeft className="w-5 h-5" /> Back
           </Button>
@@ -188,17 +247,33 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
         </div>
 
         {index > 0 && (
-          <button aria-label="Previous" onClick={() => go(-1)} className="absolute left-2 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center backdrop-blur"><ChevronLeft className="w-6 h-6" /></button>
+          <button aria-label="Previous" onClick={() => go(-1)} className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center backdrop-blur"><ChevronLeft className="w-6 h-6" /></button>
         )}
         {index < list.length - 1 && (
-          <button aria-label="Next" onClick={() => go(1)} className="absolute right-2 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center backdrop-blur"><ChevronRight className="w-6 h-6" /></button>
+          <button aria-label="Next" onClick={() => go(1)} className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center backdrop-blur"><ChevronRight className="w-6 h-6" /></button>
         )}
 
-        <div className="absolute bottom-0 left-0 right-0 z-10 text-center text-white bg-gradient-to-t from-black/70 to-transparent px-4 pt-8 pb-4 pointer-events-none">
+        <div className="absolute bottom-0 left-0 right-0 z-20 text-center text-white bg-gradient-to-t from-black/80 via-black/50 to-transparent px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <p className="font-medium truncate">{current.name}</p>
           <p className="text-sm opacity-75 mt-0.5">{formatSize(current.size)}{current.modifiedTime ? ` · ${formatDate(current.modifiedTime)}` : ''}</p>
           {(() => { const ai = current.aiCaption ? { caption: current.aiCaption, tags: current.aiTags || [] } : aiIndex[`${current.driveId}-${current.id}`];
-            return ai?.caption ? <p className="text-sm text-violet-200 mt-1.5 max-w-xl mx-auto">✨ {ai.caption}{ai.tags?.length ? <span className="block text-[11px] opacity-75 mt-0.5">{ai.tags.slice(0,6).join(' · ')}</span> : null}</p> : null; })()}
+            return ai?.caption ? <p className="text-sm text-violet-200 mt-1.5 max-w-xl mx-auto line-clamp-2">✨ {ai.caption}{ai.tags?.length ? <span className="block text-[11px] opacity-75 mt-0.5">{ai.tags.slice(0,6).join(' · ')}</span> : null}</p> : null; })()}
+          {current.driveId && (
+            <div className="mt-3 flex items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()} onTouchEnd={(e) => e.stopPropagation()}>
+              {[
+                { label: busy === 'share' ? 'Sharing…' : 'Share', icon: <Share2 className="w-5 h-5" />, fn: doShare, cls: '' },
+                { label: current.starred ? 'Starred' : 'Star', icon: <Star className={`w-5 h-5 ${current.starred ? 'fill-amber-400 text-amber-400' : ''}`} />, fn: doStar, cls: '' },
+                { label: 'Rename', icon: <Edit2 className="w-5 h-5" />, fn: doRename, cls: '' },
+                ...(current.webViewLink ? [{ label: 'Drive', icon: <ExternalLink className="w-5 h-5" />, fn: () => window.open(current.webViewLink, '_blank'), cls: '' }] : []),
+                { label: busy === 'delete' ? 'Deleting…' : 'Delete', icon: <Trash2 className="w-5 h-5" />, fn: doDelete, cls: 'text-red-300' },
+              ].map(a => (
+                <button key={a.label} type="button" aria-label={a.label} disabled={!!busy} onClick={a.fn}
+                  className={`flex flex-col items-center gap-1 min-w-[60px] px-2 py-2 rounded-2xl bg-white/10 hover:bg-white/20 active:scale-95 transition disabled:opacity-50 ${a.cls}`}>
+                  {a.icon}<span className="text-[11px] font-semibold">{a.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </AnimatePresence>

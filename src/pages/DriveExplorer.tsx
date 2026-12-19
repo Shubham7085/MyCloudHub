@@ -1,7 +1,8 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { FileFilterBar } from '../components/dashboard/FileFilterBar';
 import { applyFileFilters, defaultFilters, FileFilterState } from '../lib/fileFilters';
-import { promptDialog } from '../store/toastStore';
+import { promptDialog, toast, confirmDialog } from '../store/toastStore';
+import { downloadWithNotification } from '../lib/download';
 import { usePrefsStore } from '../store/prefsStore';
 import { useParams, useLocation, Link, useNavigate } from 'react-router-dom';
 import { BackButton } from '../components/ui/BackButton';
@@ -86,6 +87,9 @@ export function DriveExplorer() {
   );
 
   const [selectedActionFile, setSelectedActionFile] = useState<DriveFile | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const toggleSelect = (id: string) => setSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const [fileFilters, setFileFilters] = useState<FileFilterState>(defaultFilters);
   const displayFiles = useMemo(() => {
     const folders = files.filter(f => isFolder(f.mimeType));
@@ -98,6 +102,7 @@ export function DriveExplorer() {
   const parentRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => { const h = () => fetchFiles(); window.addEventListener('mch-files-changed', h); return () => window.removeEventListener('mch-files-changed', h); });
   useEffect(() => {
     if (drives.length === 0) fetchDrives();
   }, [drives.length, fetchDrives]);
@@ -238,6 +243,7 @@ export function DriveExplorer() {
   }, [nextPageToken, isFetchingNextPage, loading, fetchFiles]);
 
   const handleFileClick = (file: DriveFile) => {
+    if (selected.size > 0) { toggleSelect(file.id); return; }
     if (isFolder(file.mimeType)) {
       handleNavigateToFolder(file.id, file.name);
     } else if (file.mimeType.includes('image') || file.mimeType.includes('video')) {
@@ -370,6 +376,29 @@ export function DriveExplorer() {
                 <Upload className="w-4 h-4" />
                 Upload
               </Button>
+              <input ref={folderInputRef} type="file" className="hidden" multiple
+                {...({ webkitdirectory: '', directory: '' } as any)}
+                onChange={async (e) => {
+                  const picked = Array.from(e.target.files || []) as File[]; e.target.value = '';
+                  if (!picked.length || !driveId) return;
+                  toast(`Uploading folder: ${picked.length} files. Folder structure is recreated in Drive.`, 'info');
+                  const folderIds = new Map<string,string>([['', currentFolder.id]]);
+                  const ensureFolder = async (path: string): Promise<string> => {
+                    if (folderIds.has(path)) return folderIds.get(path)!;
+                    const parts = path.split('/'); const parent = await ensureFolder(parts.slice(0,-1).join('/'));
+                    const r = await fetch(`/api/drives/${driveId}/folders`, { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ name: parts[parts.length-1], parentId: parent }) });
+                    const d = await r.json().catch(()=>({})); const id = d.folder?.id || parent; folderIds.set(path, id); return id;
+                  };
+                  for (const f of picked) {
+                    const rel = (f as any).webkitRelativePath || f.name;
+                    const dir = rel.split('/').slice(0,-1).join('/');
+                    const dest = await ensureFolder(dir);
+                    useUploadStore.getState().addTasks([f], driveId, dest);
+                  }
+                }} />
+              <Button size="sm" variant="outline" className="gap-2" onClick={() => folderInputRef.current?.click()}>
+                <Folder className="w-4 h-4" /> Folder
+              </Button>
             </div>
             <div className="flex items-center border border-border/50 rounded-lg p-1 bg-muted/50">
               <Button 
@@ -394,7 +423,7 @@ export function DriveExplorer() {
       </div>
 
       <div className="mb-2"><FileFilterBar value={fileFilters} onChange={setFileFilters} /></div>
-      <div className="flex items-center gap-2 mb-3 overflow-x-auto pb-1">
+      <div className="flex flex-wrap items-center gap-2 mb-3 pb-1">
         {([['name','Name'],['date','Date'],['size','Size']] as const).map(([k,label]) => (
           <button key={k} onClick={() => handleSortChange(k)}
             className={`shrink-0 flex items-center gap-1 px-3.5 h-9 rounded-full text-xs font-bold transition-all active:scale-95 ${sortBy === k ? 'bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-md shadow-indigo-500/30' : 'glass text-muted-foreground'}`}>
@@ -402,7 +431,32 @@ export function DriveExplorer() {
           </button>
         ))}
         <span className="text-[11px] text-muted-foreground font-medium ml-1 shrink-0">{displayFiles.length} items</span>
+        <button onClick={() => setSelected(selected.size === displayFiles.length ? new Set() : new Set(displayFiles.map(f=>f.id)))}
+          className="shrink-0 px-3.5 h-9 rounded-full text-xs font-bold glass text-muted-foreground active:scale-95 transition">
+          {selected.size === displayFiles.length && displayFiles.length ? 'Clear all' : 'Select all'}
+        </button>
+        <span className="text-[11px] text-muted-foreground shrink-0 hidden sm:inline">Long-press a file to select</span>
       </div>
+      {selected.size > 0 && (
+        <div className="flex items-center gap-2 mb-3 overflow-x-auto pb-1">
+          <span className="text-sm font-bold shrink-0">{selected.size} selected</span>
+          <Button size="sm" variant="outline" onClick={async () => {
+            for (const f of displayFiles.filter(x=>selected.has(x.id) && !isFolder(x.mimeType)))
+              await downloadWithNotification(`/api/drives/${driveId}/files/${f.id}/download`, f.name, Number(f.size)||undefined);
+          }}>Download</Button>
+          <Button size="sm" variant="outline" onClick={async () => {
+            await Promise.all([...selected].map(id => fetch(`/api/drives/${driveId}/files/${id}/star`, { method:'PATCH', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ starred:true }) })));
+            toast('Starred selected files.', 'success');
+          }}>Star</Button>
+          <Button size="sm" variant="destructive" onClick={async () => {
+            if (!(await confirmDialog(`Permanently delete ${selected.size} items?`, 'This cannot be undone — they will not go to trash.', 'Delete permanently'))) return;
+            const r = await fetch(`/api/drives/${driveId}/files/batch-delete`, { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ fileIds: [...selected] }) });
+            if (r.ok) { setFiles(prev => prev.filter(f => !selected.has(f.id))); setSelected(new Set()); toast('Deleted permanently.', 'success'); }
+            else toast('Delete failed. Please try again.', 'error');
+          }}>Delete</Button>
+          <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Cancel</Button>
+        </div>
+      )}
 
       {/* Main Content Area */}
       <div ref={parentRef} className="flex-1 overflow-auto overflow-x-hidden">
@@ -447,7 +501,7 @@ export function DriveExplorer() {
                       transform: `translateY(${virtualRow.start}px)`,
                     }}
                   >
-                    <FileListItem file={file} driveId={driveId} onClick={() => handleFileClick(file)} onActions={() => setSelectedActionFile(file)} />
+                    <FileListItem file={file} driveId={driveId} selected={selected.has(file.id)} selectMode={selected.size>0} onLongPress={() => toggleSelect(file.id)} onClick={() => handleFileClick(file)} onActions={() => setSelectedActionFile(file)} />
                   </div>
                 );
               })
@@ -455,9 +509,11 @@ export function DriveExplorer() {
               displayFiles.map(file => (
                 <div 
                   key={file.id}
-                  className="group flex flex-col glass rounded-[1.4rem] overflow-hidden cursor-pointer active:scale-[0.98] transition-all duration-200"
+                  className={`group flex flex-col glass rounded-[1.4rem] overflow-hidden cursor-pointer active:scale-[0.98] transition-all duration-200 select-none ${selected.has(file.id) ? 'ring-2 ring-violet-500' : ''}`}
                   onClick={() => handleFileClick(file)}
+                  onContextMenu={(e) => { e.preventDefault(); toggleSelect(file.id); }}
                 >
+                  {selected.size > 0 && <span className={`absolute z-10 m-2 w-6 h-6 rounded-full border-2 flex items-center justify-center text-xs ${selected.has(file.id) ? 'bg-violet-600 border-violet-600 text-white' : 'border-white/70 bg-black/20 text-transparent'}`}>✓</span>}
                   <div className="relative aspect-[4/3] bg-muted/30 flex items-center justify-center overflow-hidden border-b border-border/30">
                     {file.thumbnailLink ? (
                       <img src={directThumbUrl({...file, driveId}, 400)} referrerPolicy="no-referrer" loading="lazy" onError={(e:any)=>{e.currentTarget.style.display='none';}} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
@@ -475,8 +531,8 @@ export function DriveExplorer() {
                   <div className="p-3">
                     <div className="flex items-start justify-between gap-2 mb-1">
                       <p className="font-bold text-[13px] leading-snug break-all line-clamp-2 text-foreground flex-1" title={file.name}>{file.name}</p>
-                      <Button variant="ghost" size="icon" className="w-6 h-6 shrink-0 -mt-1 -mr-1" onClick={(e) => { e.stopPropagation(); setSelectedActionFile(file); }}>
-                        <MoreVertical className="w-3 h-3" />
+                      <Button variant="ghost" size="icon" aria-label={`Actions for ${file.name}`} className="w-9 h-9 shrink-0 -mt-1.5 -mr-1.5 rounded-full" onClick={(e) => { e.stopPropagation(); setSelectedActionFile(file); }}>
+                        <MoreVertical className="w-4 h-4" />
                       </Button>
                     </div>
                     <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -501,6 +557,7 @@ export function DriveExplorer() {
         onClose={() => setSelectedActionFile(null)}
         file={selectedActionFile}
         driveId={driveId!}
+        onPreview={() => selectedActionFile && handleFileClick(selectedActionFile)}
         onRename={handleRename}
         onDelete={handleDelete}
       />

@@ -1,4 +1,4 @@
-import { HardDrive, CheckCircle2, RefreshCw, Unlink, MoreVertical } from 'lucide-react';
+import { HardDrive, CheckCircle2, RefreshCw, Unlink } from 'lucide-react';
 import { formatSize } from '../../lib/fileUtils';
 
 interface DriveCardProps {
@@ -33,7 +33,6 @@ export function DriveCard({ id, name, email, usedSpace, totalSpace, type, status
         <div className="flex shrink-0 -mr-2">
           <button aria-label="Sync drive" title="Sync" className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-blue-600 hover:bg-muted" onClick={(e) => { e.stopPropagation(); onSync?.(id); }}><RefreshCw className={`h-4 w-4 ${status === 'syncing' ? 'animate-spin' : ''}`} /></button>
           <button aria-label="Disconnect drive" title="Disconnect" className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-red-500 hover:bg-muted" onClick={(e) => { e.stopPropagation(); onDisconnect?.(id); }}><Unlink className="h-4 w-4" /></button>
-          <span className="h-8 w-6 flex items-center justify-center text-muted-foreground"><MoreVertical className="h-4 w-4" /></span>
         </div>
       </div>
       <div className="mt-5 h-2 rounded-full bg-muted overflow-hidden">

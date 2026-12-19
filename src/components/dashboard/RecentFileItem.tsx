@@ -6,10 +6,10 @@ interface RecentFileProps {
   name: string; size: number; modifiedAt: Date;
   type: 'folder' | 'document' | 'image' | 'video' | 'other';
   driveName: string; thumbnailUrl?: string;
-  owner?: { name: string; avatarUrl: string }; isStarred?: boolean; onClick?: () => void;
+  owner?: { name: string; avatarUrl: string }; isStarred?: boolean; onClick?: () => void; onActions?: () => void;
 }
 
-export function RecentFileItem({ name, size, modifiedAt, type, thumbnailUrl, isStarred = false, onClick }: RecentFileProps) {
+export function RecentFileItem({ name, size, modifiedAt, type, thumbnailUrl, isStarred = false, onClick, onActions }: RecentFileProps) {
   const icon = () => {
     switch (type) {
       case 'folder': return <Folder className="w-6 h-6 text-blue-500 fill-blue-500/20" />;
@@ -32,7 +32,13 @@ export function RecentFileItem({ name, size, modifiedAt, type, thumbnailUrl, isS
         <p className="text-xs text-muted-foreground font-medium mt-0.5 truncate">{size ? `${formatSize(size)} • ` : ''}{when}</p>
       </div>
       <CloudCheck className="w-5 h-5 text-blue-500 shrink-0 hidden sm:block" />
-      <MoreVertical className="w-5 h-5 text-muted-foreground shrink-0" />
+      {onActions && (
+        <button type="button" aria-label={`Actions for ${name}`} title="File actions"
+          onClick={(e) => { e.stopPropagation(); onActions(); }}
+          className="w-10 h-10 -mr-1 shrink-0 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted active:scale-90 transition-transform">
+          <MoreVertical className="w-5 h-5" />
+        </button>
+      )}
     </div>
   );
 }
