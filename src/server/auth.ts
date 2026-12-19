@@ -153,8 +153,12 @@ router.post('/login', rateLimit({windowMs:900000,max:10,keyByEmail:true}), async
     issueSession(res,user);
 
     res.json({ user: publicUser(user) });
-  } catch (error) {
-    console.error('Login error:', error);
+  } catch (error: any) {
+    console.error('Login error:', error?.code, error?.message);
+    // Firestore free-tier daily quota exhausted (code 8) is not a wrong
+    // password — say so plainly instead of a scary generic 500.
+    if (error?.code === 8 || error?.code === 'resource-exhausted')
+      return res.status(503).json({ error: 'Login is temporarily unavailable. Please try again in some time.', code: 'DB_QUOTA' });
     res.status(500).json({ error: 'Internal server error' });
   }
 });

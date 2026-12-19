@@ -10,6 +10,20 @@ import { APP_URL, JWT_SECRET, encryptToken, decryptToken, encryptionEnabled, sha
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25*1024*1024, files: 1 } });
+
+// 60s in-memory cache for drive docs: thumbnail/stream/upload-session
+// routes each cost a Firestore read per file, which with 1000-file
+// uploads and photo grids burns the free-tier daily read quota.
+const driveDocCache = new Map<string, { at: number; doc: any }>();
+async function getDriveDocCached(id: string): Promise<any> {
+  const hit = driveDocCache.get(id);
+  if (hit && Date.now() - hit.at < 60_000) return hit.doc;
+  const doc = await getDriveDocCached(id);
+  if (driveDocCache.size > 200) driveDocCache.clear();
+  driveDocCache.set(id, { at: Date.now(), doc });
+  return doc;
+}
+
 const sanitizeDrive=(d:any,id?:string)=>({id:d.id||id,provider:d.provider,provider_account_id:d.provider_account_id,email:d.email,name:d.name,avatar_url:d.avatar_url,used_space:d.used_space,total_space:d.total_space,status:d.status,last_sync:d.last_sync});
 
 // Base URL handling for local vs cloud environment
@@ -544,11 +558,16 @@ router.delete('/albums/:id/items/:driveId/:fileId', requireAuth, async (req: Aut
 // search and content route until the vault password unlocks a short-lived
 // token (15 minutes). The password is bcrypt-hashed in Firestore.
 const vaultKey = (driveId: string, fileId: string) => `${driveId}_${fileId}`;
+const vaultSetCache = new Map<string, { at: number; set: Set<string> }>();
 async function vaultSet(userId: string): Promise<Set<string>> {
+  const hit = vaultSetCache.get(userId);
+  if (hit && Date.now() - hit.at < 60_000) return hit.set;
   try {
     const snap = await db.collection('vaultItems').where('user_id', '==', userId).get();
-    return new Set(snap.docs.map(d => vaultKey(d.data().driveId, d.data().fileId)));
-  } catch { return new Set(); }
+    const set = new Set(snap.docs.map(d => vaultKey(d.data().driveId, d.data().fileId)));
+    vaultSetCache.set(userId, { at: Date.now(), set });
+    return set;
+  } catch { return hit?.set || new Set(); }
 }
 const signVaultToken = (userId: string) => {
   const exp = Date.now() + 15 * 60000;
@@ -614,7 +633,7 @@ router.post('/vault/items', requireAuth, async (req: AuthRequest, res) => {
   if (typeof driveId !== 'string' || !validDriveId(fileId)) return res.status(400).json({ error: 'Invalid file' });
   const settings = await db.collection('vaultSettings').doc(req.user!.id).get();
   if (!settings.exists || !settings.data()?.pwHash) return res.status(409).json({ error: 'Set a vault password first.', code: 'VAULT_NO_PASSWORD' });
-  const driveDoc = await db.collection('drives').doc(driveId).get();
+  const driveDoc = await getDriveDocCached(driveId);
   if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
   await db.collection('vaultItems').doc(`${req.user!.id}_${driveId}_${fileId}`).set({
     user_id: req.user!.id, driveId, fileId,
@@ -623,11 +642,13 @@ router.post('/vault/items', requireAuth, async (req: AuthRequest, res) => {
     thumbnailLink: String(thumbnailLink || ''), webViewLink: String(webViewLink || ''),
     driveName: String(driveName || driveDoc.data()!.name || ''), addedAt: new Date().toISOString(),
   });
+  vaultSetCache.delete(req.user!.id);
   res.json({ success: true });
 });
 router.delete('/vault/items/:driveId/:fileId', requireAuth, async (req: AuthRequest, res) => {
   if (!validVaultToken(req.user!.id, vaultTokenOf(req))) return res.status(423).json({ error: 'Unlock the vault first.', code: 'VAULT_LOCKED' });
   await db.collection('vaultItems').doc(`${req.user!.id}_${req.params.driveId}_${req.params.fileId}`).delete();
+  vaultSetCache.delete(req.user!.id);
   res.json({ success: true });
 });
 
@@ -642,7 +663,7 @@ router.post('/:id/upload/session', requireAuth, async (req: AuthRequest, res) =>
       return res.status(400).json({ error: 'Invalid upload details' });
     }
 
-    driveDoc = await db.collection('drives').doc(id).get();
+    driveDoc = await getDriveDocCached(id);
     if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
     const driveRecord = driveDoc.data()!;
     if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
@@ -734,7 +755,7 @@ router.post('/ai/analyze', requireAuth, rateLimit({ windowMs: 3600000, max: 60 }
     return res.status(400).json({ error: 'Invalid analyze request' });
   if (!geminiKey()) return res.status(503).json({ error: 'AI is not set up yet — add GEMINI_API_KEY.' });
   if (!(await aiEnabledFor(req.user!.id))) return res.status(403).json({ error: 'AI is off — turn on AI photo search in Profile.' });
-  const driveDoc = await db.collection('drives').doc(driveId).get();
+  const driveDoc = await getDriveDocCached(driveId);
   if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
   try {
     const model = geminiModel();
@@ -964,7 +985,7 @@ router.post('/:id/upload', requireAuth, upload.single('file'), async (req: AuthR
   if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
 
   const { folderId = 'root' } = req.body;
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
@@ -996,7 +1017,7 @@ router.post('/:id/upload', requireAuth, upload.single('file'), async (req: AuthR
 
 // 9. Delete a file
 router.delete('/:id/files/:fileId', requireAuth, async (req: AuthRequest, res) => {
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
@@ -1028,7 +1049,7 @@ router.post('/:id/files/batch-delete', requireAuth, async (req: AuthRequest, res
   const fileIds: string[] = Array.isArray(req.body?.fileIds)
     ? req.body.fileIds.filter((x: any) => typeof x === 'string' && x).slice(0, 100) : [];
   if (!fileIds.length) return res.status(400).json({ error: 'fileIds required' });
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
@@ -1066,7 +1087,7 @@ router.post('/:id/files/batch-delete', requireAuth, async (req: AuthRequest, res
 
 // Permanent delete (used by trash auto-delete)
 router.delete('/:id/files/:fileId/permanent', requireAuth, async (req: AuthRequest, res) => {
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
@@ -1082,7 +1103,7 @@ router.delete('/:id/files/:fileId/permanent', requireAuth, async (req: AuthReque
 
 // Restore a file from trash
 router.post('/:id/files/:fileId/restore', requireAuth, async (req: AuthRequest, res) => {
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
   try {
     const drive = google.drive({ version: 'v3', auth: getDriveAuth(req, driveDoc, driveDoc.data()!) });
@@ -1093,7 +1114,7 @@ router.post('/:id/files/:fileId/restore', requireAuth, async (req: AuthRequest, 
 
 // Empty one drive's trash permanently (Google Drive emptyTrash)
 router.post('/:id/trash/empty', requireAuth, async (req: AuthRequest, res) => {
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
   try {
     const drive = google.drive({ version: 'v3', auth: getDriveAuth(req, driveDoc, driveDoc.data()!) });
@@ -1107,7 +1128,7 @@ router.patch('/:id/files/:fileId/rename', requireAuth, async (req: AuthRequest, 
   const { name } = req.body;
   if (typeof name!=='string'||!name.trim()||name.length>255) return res.status(400).json({ error: 'New name is required' });
 
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
@@ -1127,7 +1148,7 @@ router.patch('/:id/files/:fileId/rename', requireAuth, async (req: AuthRequest, 
 // 10b. Star / unstar a file
 router.patch('/:id/files/:fileId/star', requireAuth, async (req: AuthRequest, res) => {
   const starred = req.body?.starred === true;
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
@@ -1144,7 +1165,7 @@ router.patch('/:id/files/:fileId/star', requireAuth, async (req: AuthRequest, re
 
 // Copy / move / details (file-manager actions)
 async function ownedDrive(req: AuthRequest, id: string) {
-  const doc = await db.collection('drives').doc(id).get();
+  const doc = await getDriveDocCached(id);
   if (!doc.exists || doc.data()!.user_id !== req.user!.id) return null;
   return { doc, record: doc.data()!, drive: google.drive({ version: 'v3', auth: getDriveAuth(req, doc, doc.data()!) }) };
 }
@@ -1187,7 +1208,7 @@ router.post('/:id/folders', requireAuth, async (req: AuthRequest, res) => {
   const { name, parentId = 'root' } = req.body;
   if (typeof name!=='string'||!name.trim()||name.length>255||!validDriveId(parentId)) return res.status(400).json({ error: 'Folder name is required' });
 
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
@@ -1211,7 +1232,7 @@ router.post('/:id/folders', requireAuth, async (req: AuthRequest, res) => {
 // 12. Download a file
 router.get('/:id/files/:fileId/download', requireAuth, async (req: AuthRequest, res) => {
   if (!(await vaultGuard(req, res, req.params.id, req.params.fileId))) return;
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
@@ -1253,7 +1274,7 @@ router.get('/:id/files/:fileId/download', requireAuth, async (req: AuthRequest, 
 // asks for Google's transcoded H.264 rendition (HEVC phone videos).
 router.get('/:id/files/:fileId/stream', requireAuth, async (req: AuthRequest, res) => {
   if (!(await vaultGuard(req, res, req.params.id, req.params.fileId))) return;
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
@@ -1302,7 +1323,7 @@ router.get('/:id/files/:fileId/stream', requireAuth, async (req: AuthRequest, re
 // 12c. Thumbnail proxy - Google thumbnail service converts HEIC/HEIF to JPEG.
 router.get('/:id/files/:fileId/thumbnail', requireAuth, async (req: AuthRequest, res) => {
   if (!(await vaultGuard(req, res, req.params.id, req.params.fileId))) return;
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
@@ -1342,7 +1363,7 @@ const hashPw = (pw: string, salt: string) => crypto.createHash('sha256').update(
 router.post('/:id/files/:fileId/share', requireAuth, async (req: AuthRequest, res) => {
   if (!validDriveId(req.params.fileId)) return res.status(400).json({ error: 'Invalid file' });
   if (!(await vaultGuard(req, res, req.params.id, req.params.fileId))) return;
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
   const days = Math.min(365, Math.max(1, parseInt(String(req.body?.days || 7), 10) || 7));
   const password = typeof req.body?.password === 'string' && req.body.password ? String(req.body.password).slice(0, 100) : '';
@@ -1545,7 +1566,7 @@ router.post('/share/:token/download', rateLimit({ windowMs: 600000, max: 60 }), 
 router.get('/:id/folders/:folderId/zip', requireAuth, async (req: AuthRequest, res) => {
   if (!validDriveId(req.params.folderId)) return res.status(400).json({ error: 'Invalid folder' });
   if (!(await vaultGuard(req, res, req.params.id, req.params.folderId))) return;
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
   try {
     const drive = google.drive({ version: 'v3', auth: getDriveAuth(req, driveDoc, driveDoc.data()!) });
@@ -1585,7 +1606,7 @@ router.get('/:id/folders/:folderId/zip', requireAuth, async (req: AuthRequest, r
 // 13. Disconnect Drive
 router.delete('/:id', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const driveDoc = await db.collection('drives').doc(req.params.id).get();
+    const driveDoc = await getDriveDocCached(req.params.id);
     if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
     const driveRecord = driveDoc.data()!;
     if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
@@ -1620,6 +1641,7 @@ router.delete('/:id', requireAuth, async (req: AuthRequest, res) => {
       disconnected_at: new Date().toISOString(),
     };
     await historyRef.set(history);
+    driveDocCache.delete(req.params.id);
     await driveDoc.ref.delete();
     res.json({ success: true, history: sanitizeHistory(history, historyRef.id) });
   } catch (error) {
@@ -1630,7 +1652,7 @@ router.delete('/:id', requireAuth, async (req: AuthRequest, res) => {
 
 // 14. Refresh Drive Quota
 router.post('/:id/sync', requireAuth, async (req: AuthRequest, res) => {
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   let driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
@@ -1676,7 +1698,7 @@ router.post('/:id/sync', requireAuth, async (req: AuthRequest, res) => {
 
 // 15. List Files
 router.get('/:id/files', requireAuth, async (req: AuthRequest, res) => {
-  const driveDoc = await db.collection('drives').doc(req.params.id).get();
+  const driveDoc = await getDriveDocCached(req.params.id);
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
