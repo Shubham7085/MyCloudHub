@@ -29,6 +29,7 @@ export function SharePage() {
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<SharedFile | null>(null);
   const [previewLoaded, setPreviewLoaded] = useState<Record<string, boolean>>({});
+  const [videoCompat, setVideoCompat] = useState<Record<string, boolean>>({});
 
   const load = async (password = '') => {
     setBusy(true);
@@ -47,8 +48,8 @@ export function SharePage() {
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [token]);
 
-  const previewUrl = (fileId?: string) =>
-    `/api/drives/share/${token}/preview?pt=${encodeURIComponent(meta?.previewToken || '')}${fileId ? `&f=${encodeURIComponent(fileId)}` : ''}`;
+  const previewUrl = (fileId?: string, compat = false) =>
+    `/api/drives/share/${token}/preview?pt=${encodeURIComponent(meta?.previewToken || '')}${fileId ? `&f=${encodeURIComponent(fileId)}` : ''}${compat ? '&compat=1' : ''}`;
   const thumbUrl = (fileId?: string) =>
     `/api/drives/share/${token}/thumb?pt=${encodeURIComponent(meta?.previewToken || '')}${fileId ? `&f=${encodeURIComponent(fileId)}` : ''}`;
 
@@ -69,7 +70,7 @@ export function SharePage() {
     const wrap = (el: ReactNode, h = 'min-h-[40vh]') => (
       <div className={`relative w-full ${h} rounded-2xl bg-muted/40 overflow-hidden`}>{spinner}{el}</div>);
     if (kind === 'image') return wrap(<img src={previewUrl(fileId)} alt={name || ''} onLoad={done} onError={done} className={`w-full max-h-[65vh] object-contain transition-opacity ${previewLoaded[key] ? 'opacity-100' : 'opacity-0'}`} />);
-    if (kind === 'video') return wrap(<video src={previewUrl(fileId)} controls playsInline onLoadedData={done} onError={done} className="w-full max-h-[65vh] bg-black" />);
+    if (kind === 'video') return wrap(<video key={key + (videoCompat[key] ? ':compat' : '')} src={previewUrl(fileId, !!videoCompat[key])} controls playsInline preload="auto" onLoadedData={done} onError={() => { if (!videoCompat[key]) setVideoCompat(m => ({ ...m, [key]: true })); else done(); }} className="w-full max-h-[65vh] bg-black" />);
     if (kind === 'audio') return <audio src={previewUrl(fileId)} controls className="w-full" />;
     if (kind === 'frame') return wrap(<iframe src={previewUrl(fileId)} title={name || 'Preview'} onLoad={done} className="w-full h-[65vh] bg-white" />, 'h-[65vh]');
     return (

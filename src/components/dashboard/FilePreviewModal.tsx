@@ -6,6 +6,7 @@ import { downloadWithNotification } from '../../lib/download';
 import { useEffect, useRef, useState, useCallback, type TouchEvent as ReactTouchEvent } from 'react';
 import { Button } from '../ui/Button';
 import { needsThumbPreview, driveThumbUrl, directThumbUrl, formatSize, formatDate } from '../../lib/fileUtils';
+import { useDriveStore } from '../../store/driveStore';
 
 export interface PreviewableFile {
   id: string; name: string; mimeType?: string; size?: string;
@@ -14,7 +15,14 @@ export interface PreviewableFile {
 }
 interface Props { file: PreviewableFile | null; files?: PreviewableFile[]; onClose: () => void; }
 
-const streamUrlOf = (f: PreviewableFile) => f.driveId ? `/api/drives/${f.driveId}/files/${f.id}/stream${f.vaultToken ? `?vt=${encodeURIComponent(f.vaultToken)}` : ''}` : undefined;
+const streamUrlOf = (f: PreviewableFile, compat = false) => {
+  if (!f.driveId) return undefined;
+  const q = new URLSearchParams();
+  if (f.vaultToken) q.set('vt', f.vaultToken);
+  if (compat) q.set('compat', '1');
+  const qs = q.toString();
+  return `/api/drives/${f.driveId}/files/${f.id}/stream${qs ? `?${qs}` : ''}`;
+};
 // Progressive loading: instant small thumbnail (already cached from list),
 // then a ~1600px medium preview. The original (often 12-17MB PNG) loads
 // only on HD tap or deep zoom - never just to open the viewer.
@@ -35,8 +43,10 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   const [aiIndex, setAiIndex] = useState<Record<string,{caption:string;tags:string[]}>>({});
   const [overrides, setOverrides] = useState<Record<string,{name?:string;starred?:boolean}>>({});
   const [busy, setBusy] = useState('');
-  const [videoFallback, setVideoFallback] = useState<Record<string, boolean>>({});
+  const [videoMode, setVideoMode] = useState<Record<string, 'original' | 'compat' | 'drive'>>({});
   const [videoStalled, setVideoStalled] = useState<Record<string, boolean>>({});
+  const videoProgressRef = useRef<Record<string, { time: number; at: number }>>({});
+  const drives = useDriveStore(st => st.drives);
   const pushedRef = useRef(false);
   const onCloseRef = useRef(onClose); onCloseRef.current = onClose;
   // Close through the history entry we pushed, so Escape / X / Back all
@@ -56,7 +66,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
     // Fresh viewer state for every open/file: a previously deleted,
     // failed-to-load, HD or renamed file must not leak into this session.
     setRemoved({}); setFailed({}); setHd({}); setLoaded({});
-    setOverrides({}); setBusy(''); setVideoFallback({}); setVideoStalled({});
+    setOverrides({}); setBusy(''); setVideoMode({}); setVideoStalled({}); videoProgressRef.current = {};
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file?.id, file?.driveId]);
 
@@ -114,6 +124,10 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   const isImage = current.mimeType?.includes('image');
   const isVideo = current.mimeType?.includes('video');
   const isDoc = /pdf|text\/|application\/json/.test(current.mimeType || '');
+  const mode = videoMode[current.id] || 'original';
+  const driveEmail = drives.find(d => d.id === current.driveId)?.email;
+  const drivePreviewUrl = `https://drive.google.com/file/d/${current.id}/preview${driveEmail ? `?authuser=${encodeURIComponent(driveEmail)}` : ''}`;
+  const advanceVideoMode = () => setVideoMode(m => ({ ...m, [current.id]: (m[current.id] || 'original') === 'original' ? 'compat' : 'drive' }));
   const handleClose = closeViaHistory;
   const wantOriginal = !!hd[current.id] || zoom > 1.6;
   const imgSrc = failed[current.id] ? thumbSrcOf(current, 800)
@@ -258,23 +272,41 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
               )}
             </div>
           ) : isVideo && streamUrlOf(current) ? (
-            videoFallback[current.id] ? (
-              <iframe key={current.id + ':drive'} src={`https://drive.google.com/file/d/${current.id}/preview`} title={current.name}
-                allow="autoplay; fullscreen" allowFullScreen className="w-[94vw] h-[72vh] rounded-2xl bg-black shadow-2xl border-0" />
+            mode === 'drive' ? (
+              <div key={current.id + ':drive'} className="flex flex-col items-center gap-3 max-w-full">
+                <iframe src={drivePreviewUrl} title={current.name}
+                  allow="autoplay; fullscreen" allowFullScreen className="w-[94vw] h-[68vh] rounded-2xl bg-black shadow-2xl border-0" />
+                <div className="flex flex-wrap justify-center gap-2 px-4">
+                  <button type="button" onClick={() => setVideoMode(m => ({ ...m, [current.id]: 'compat' }))}
+                    className="rounded-full px-4 py-2 text-sm font-bold text-white bg-white/15 hover:bg-white/25 active:scale-95 transition">Back to compatible player</button>
+                  {current.webViewLink && <button type="button" onClick={() => window.open(current.webViewLink, '_blank')}
+                    className="rounded-full px-4 py-2 text-sm font-bold text-white bg-gradient-to-r from-blue-600 to-violet-600 active:scale-95 transition">Open in Google Drive</button>}
+                </div>
+                <p className="text-white/60 text-[11px] px-6 text-center">If Drive says “Unable to load”, this Google account may not be signed in in this browser — use Open in Google Drive or Download.</p>
+              </div>
             ) : (
-            <div key={current.id} className="relative flex flex-col items-center gap-3 max-w-full">
-              <video src={streamUrlOf(current)} poster={driveThumbUrl(current.driveId, current.id, 800, current.vaultToken)}
-                controls autoPlay playsInline preload="auto" className="max-w-full max-h-[72vh] shadow-2xl"
-                onError={() => setVideoFallback(m => ({ ...m, [current.id]: true }))}
-                onLoadedMetadata={e => { if ((e.target as HTMLVideoElement).videoWidth === 0) setVideoFallback(m => ({ ...m, [current.id]: true })); }}
-                onStalled={() => setVideoStalled(m => ({ ...m, [current.id]: true }))}
-                onWaiting={() => setTimeout(() => setVideoStalled(m => ({ ...m, [current.id]: true })), 6000)}
-                onPlaying={() => setVideoStalled(m => ({ ...m, [current.id]: false }))} />
-              <button type="button" onClick={() => setVideoFallback(m => ({ ...m, [current.id]: true }))}
+            <div key={current.id + ':' + mode} className="relative flex flex-col items-center gap-3 max-w-full">
+              <video src={streamUrlOf(current, mode === 'compat')} poster={driveThumbUrl(current.driveId, current.id, 800, current.vaultToken)}
+                controls autoPlay playsInline preload="auto" className="max-w-full max-h-[68vh] shadow-2xl bg-black"
+                onError={advanceVideoMode}
+                onLoadedMetadata={e => { if ((e.target as HTMLVideoElement).videoWidth === 0) advanceVideoMode(); }}
+                onTimeUpdate={e => { videoProgressRef.current[current.id] = { time: (e.target as HTMLVideoElement).currentTime, at: Date.now() }; setVideoStalled(m => m[current.id] ? { ...m, [current.id]: false } : m); }}
+                onPlaying={() => setVideoStalled(m => ({ ...m, [current.id]: false }))}
+                onWaiting={e => {
+                  const el = e.target as HTMLVideoElement;
+                  const seen = videoProgressRef.current[current.id];
+                  window.setTimeout(() => {
+                    const now = videoProgressRef.current[current.id];
+                    if (!el.paused && el.readyState < 3 && (!now || now.time === seen?.time)) setVideoStalled(m => ({ ...m, [current.id]: true }));
+                  }, 8000);
+                }} />
+              <button type="button" onClick={advanceVideoMode}
                 className={`rounded-full px-4 py-2 text-sm font-bold text-white active:scale-95 transition ${videoStalled[current.id] ? 'bg-gradient-to-r from-blue-600 to-violet-600 shadow-lg' : 'bg-white/15 hover:bg-white/25'}`}>
-                {videoStalled[current.id] ? 'Video not playing? Watch in Drive player' : 'Not playing? Try Drive player'}
+                {mode === 'original'
+                  ? (videoStalled[current.id] ? 'Video stuck? Try compatible player' : 'Not playing? Try compatible player')
+                  : 'Still not playing? Try Drive player'}
               </button>
-              <p className="text-white/60 text-[11px] px-6 text-center">Phone videos (HEVC) often cannot play in the browser — the Drive player converts them automatically.</p>
+              <p className="text-white/60 text-[11px] px-6 text-center">{mode === 'compat' ? 'Compatible player uses Google’s converted copy when available.' : 'Phone videos (HEVC) may need the compatible player.'}</p>
             </div>
             )
           ) : isDoc && streamUrlOf(current) ? (

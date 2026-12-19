@@ -73,6 +73,140 @@ const sendDriveError = async (res: express.Response, error: any, driveDoc: any, 
   if (!res.headersSent) res.status(500).json({ error: fallback });
 };
 
+// ---- Media streaming helpers ----
+// Drive's alt=media endpoint returns the ORIGINAL bytes (often HEVC from a
+// phone). Browsers need exact 206 responses to find the MP4 moov atom and to
+// seek in a 100 MB file, so ranges are parsed/clamped here and synthesised
+// by slicing when an upstream ignores Range instead of trusting it blindly.
+type ByteRange = { start: number; end: number };
+function parseByteRange(header: unknown, size: number): ByteRange | null | 'invalid' {
+  if (!header || !Number.isFinite(size) || size <= 0) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header).trim());
+  if (!m || (!m[1] && !m[2])) return 'invalid';
+  let start: number, end: number;
+  if (!m[1]) { const suffix = Number(m[2]); if (!suffix) return 'invalid'; start = Math.max(0, size - suffix); end = size - 1; }
+  else { start = Number(m[1]); end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1; }
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start >= size || end < start) return 'invalid';
+  return { start, end };
+}
+async function pipeWebBody(body: any, res: express.Response, skip = 0, limit = Number.POSITIVE_INFINITY) {
+  if (!body) { res.end(); return; }
+  const reader = body.getReader();
+  let remainingSkip = skip, remaining = limit;
+  const onClose = () => { reader.cancel().catch(() => {}); };
+  res.once('close', onClose);
+  try {
+    while (remaining > 0) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      let chunk = Buffer.from(value);
+      if (remainingSkip > 0) {
+        if (chunk.length <= remainingSkip) { remainingSkip -= chunk.length; continue; }
+        chunk = chunk.subarray(remainingSkip); remainingSkip = 0;
+      }
+      if (chunk.length > remaining) chunk = chunk.subarray(0, remaining);
+      remaining -= chunk.length;
+      if (!res.write(chunk)) await new Promise<void>(resolve => res.once('drain', resolve));
+      if ((res as any).destroyed) break;
+    }
+  } finally { res.off('close', onClose); try { await reader.cancel(); } catch {} if (!(res as any).destroyed) res.end(); }
+}
+async function proxyMedia(req: express.Request, res: express.Response, upstream: any, opts: { size: number; mime: string; name: string; inline: boolean; range: ByteRange | null; source: string }) {
+  const { size, mime, name, inline, range, source } = opts;
+  res.setHeader('Content-Type', inline ? mime : 'application/octet-stream');
+  res.setHeader('Content-Disposition', contentDisposition(name || 'file', inline));
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, max-age=3600, no-transform');
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('X-MyCloudHub-Media-Source', source);
+  if (!inline) res.setHeader('Content-Security-Policy', 'sandbox');
+  if (range) {
+    const length = range.end - range.start + 1;
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${size}`);
+    res.setHeader('Content-Length', String(length));
+    if (req.method === 'HEAD') { try { await upstream.body?.cancel(); } catch {} return res.end(); }
+    // Upstream honoured Range (206): body already starts at range.start.
+    // Upstream ignored it (200): slice the exact window ourselves.
+    return pipeWebBody(upstream.body, res, upstream.status === 206 ? 0 : range.start, length);
+  }
+  res.status(200);
+  if (size > 0) res.setHeader('Content-Length', String(size));
+  if (req.method === 'HEAD') { try { await upstream.body?.cancel(); } catch {} return res.end(); }
+  return pipeWebBody(upstream.body, res);
+}
+async function fetchDriveOriginal(oauth2Client: any, fileId: string, range: ByteRange | null, signal?: AbortSignal) {
+  const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
+  const headers: any = { ...(await oauth2Client.getRequestHeaders(url)), 'Accept-Encoding': 'identity' };
+  if (range) headers.Range = `bytes=${range.start}-${range.end}`;
+  return fetch(url, { headers, signal, redirect: 'follow' });
+}
+// Google already transcodes Drive videos for its own player. The undocumented
+// get_video_info endpoint exposes those H.264 renditions; with the owner's
+// OAuth token it can work for private files where the /preview iframe fails
+// (wrong Google account / third-party cookies in the iframe). The rendition
+// URL is IP-bound, so it is fetched and proxied from this server, never
+// handed to the browser. Any failure falls back to the original stream.
+const compatCache = new Map<string, { url: string; mime: string; size: number; at: number }>();
+async function fetchCompatVideo(oauth2Client: any, driveId: string, fileId: string, range: ByteRange | null, signal?: AbortSignal) {
+  const key = `${driveId}:${fileId}`;
+  const cached = compatCache.get(key);
+  const tryUrl = async (entry: { url: string; mime: string; size: number }) => {
+    const headers: any = { 'Accept-Encoding': 'identity', 'User-Agent': 'Mozilla/5.0' };
+    if (range) headers.Range = `bytes=${range.start}-${range.end}`;
+    const r = await fetch(entry.url, { headers, signal, redirect: 'follow' });
+    return (r.ok || r.status === 206) ? { response: r, mime: entry.mime, size: entry.size } : null;
+  };
+  if (cached && Date.now() - cached.at < 10 * 60_000) {
+    const hit = await tryUrl(cached).catch(() => null);
+    if (hit) return hit;
+    compatCache.delete(key);
+  }
+  for (const host of ['docs.google.com', 'drive.google.com']) {
+    try {
+      const infoUrl = `https://${host}/get_video_info?docid=${encodeURIComponent(fileId)}&eurl=${encodeURIComponent(APP_URL)}`;
+      const headers: any = { ...(await oauth2Client.getRequestHeaders(infoUrl)), 'User-Agent': 'Mozilla/5.0' };
+      const infoRes = await fetch(infoUrl, { headers, signal });
+      if (!infoRes.ok) continue;
+      const params = new URLSearchParams(await infoRes.text());
+      if (params.get('status') !== 'ok') continue;
+      const candidates: { url: string; mime: string; height: number; size: number }[] = [];
+      const fmt = params.get('fmt_stream_map') || '';
+      const itagHeight: Record<string, number> = { '18': 360, '59': 480, '78': 480, '22': 720, '37': 1080, '38': 2160 };
+      for (const part of fmt.split(',')) {
+        const [itag, url] = part.split('|');
+        if (url && itagHeight[itag]) candidates.push({ url, mime: 'video/mp4', height: itagHeight[itag], size: 0 });
+      }
+      for (const part of (params.get('adaptive_fmts') || '').split(',')) {
+        const q = new URLSearchParams(part);
+        const type = q.get('type') || '', url = q.get('url') || '';
+        // Progressive H.264+AAC only: adaptive video-only renditions have no audio.
+        if (url && type.startsWith('video/mp4') && /avc1/.test(type) && q.get('audio_channels')) {
+          const h = parseInt(q.get('quality_label') || '0', 10) || 0;
+          candidates.push({ url, mime: 'video/mp4', height: h, size: Number(q.get('clen') || 0) });
+        }
+      }
+      if (!candidates.length) continue;
+      candidates.sort((a, b) => (Math.abs(a.height - 720) - Math.abs(b.height - 720)) || (b.height - a.height));
+      for (const c of candidates.slice(0, 3)) {
+        // Size is needed for exact Content-Range; probe length when unknown.
+        let size = c.size;
+        if (!size) {
+          const probe = await fetch(c.url, { headers: { Range: 'bytes=0-0', 'Accept-Encoding': 'identity', 'User-Agent': 'Mozilla/5.0' }, signal }).catch(() => null);
+          const cr = probe?.headers.get('content-range') || '';
+          size = Number(cr.split('/')[1] || 0);
+          try { await probe?.body?.cancel(); } catch {}
+        }
+        if (!size) continue;
+        const entry = { url: c.url, mime: c.mime, size };
+        const hit = await tryUrl(entry).catch(() => null);
+        if (hit) { compatCache.set(key, { ...entry, at: Date.now() }); return hit; }
+      }
+    } catch { /* try next host / fall back to original */ }
+  }
+  return null;
+}
+
 // 1. Initiate OAuth
 router.get('/google/connect', requireAuth, async (req: AuthRequest, res) => {
   try {
@@ -894,58 +1028,52 @@ router.get('/:id/files/:fileId/download', requireAuth, async (req: AuthRequest, 
 // 12b. Stream a file inline — used for in-app image/video preview so the
 // browser never has to open a drive.google.com link directly (which, on a
 // phone signed into multiple Google accounts, pops the account-chooser
-// instead of just showing the file). Supports Range requests so <video>
-// can seek.
+// instead of just showing the file). Exact Range/206 handling; ?compat=1
+// asks for Google's transcoded H.264 rendition (HEVC phone videos).
 router.get('/:id/files/:fileId/stream', requireAuth, async (req: AuthRequest, res) => {
   if (!(await vaultGuard(req, res, req.params.id, req.params.fileId))) return;
   const driveDoc = await db.collection('drives').doc(req.params.id).get();
   if (!driveDoc.exists) return res.status(404).json({ error: 'Drive not found' });
   const driveRecord = driveDoc.data()!;
   if (driveRecord.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
-
-
+  const abort = new AbortController();
+  res.once('close', () => abort.abort());
   try {
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
     const drive = google.drive({ version: 'v3', auth: oauth2Client });
-
-    const file = await drive.files.get({ fileId: req.params.fileId, fields: 'name, mimeType, size' });
-
+    const file = await drive.files.get({ fileId: req.params.fileId, fields: 'name, mimeType, size', supportsAllDrives: true });
     if (file.data.mimeType?.includes('application/vnd.google-apps.')) {
       return res.status(400).json({ error: 'Cannot stream Google Workspace documents.' });
     }
-
     const mime = file.data.mimeType || 'application/octet-stream';
+    const size = Number(file.data.size || 0);
     const safeInline = (/^(image\/(?!svg\+xml)|video\/|audio\/)/.test(mime) || mime === 'application/pdf');
-    res.setHeader('Content-Type', safeInline ? mime : 'application/octet-stream');
-    res.setHeader('Content-Disposition', contentDisposition(file.data.name || 'file', safeInline));
-    res.setHeader('Content-Security-Policy', 'sandbox');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=3600');
-    res.setHeader('Accept-Ranges', 'bytes');
-    if (!req.headers.range && file.data.size) res.setHeader('Content-Length', String(file.data.size));
-
-    const range = req.headers.range;
-    const response = await drive.files.get(
-      { fileId: req.params.fileId, alt: 'media' },
-      { responseType: 'stream', headers: range ? { Range: range } : {} }
-    );
-
-    const googleStatus = (response as any).status || 200;
-    res.status(googleStatus);
-    const passthroughHeaders = ['content-range', 'content-length', 'accept-ranges'];
-    for (const h of passthroughHeaders) {
-      const value = (response.headers as any)?.[h];
-      if (value) res.setHeader(h, value as string);
+    const parsed = parseByteRange(req.headers.range, size);
+    if (parsed === 'invalid') { res.setHeader('Content-Range', `bytes */${size}`); return res.status(416).end(); }
+    const range = parsed as ByteRange | null;
+    if (req.query.compat === '1' && mime.startsWith('video/')) {
+      // Compat rendition has its own size; range must be re-clamped to it,
+      // so fetch un-ranged metadata first via a 0-0 probe inside the helper
+      // by passing the requested range only when it fits the original size
+      // is wrong — instead request the window and let proxyMedia slice a
+      // 200, or clamp below once size is known.
+      const compat = await fetchCompatVideo(oauth2Client, req.params.id, req.params.fileId, range, abort.signal).catch(() => null);
+      if (compat) {
+        const cRange = range ? (range.start < compat.size ? { start: range.start, end: Math.min(range.end, compat.size - 1) } : null) : null;
+        if (range && !cRange) { try { await compat.response.body?.cancel(); } catch {} res.setHeader('Content-Range', `bytes */${compat.size}`); return res.status(416).end(); }
+        return await proxyMedia(req, res, compat.response, { size: compat.size, mime: compat.mime, name: file.data.name || 'video.mp4', inline: true, range: cRange, source: 'google-transcoded' });
+      }
+      // No transcoded rendition available: fall through to original bytes.
     }
-
-    response.data
-      .on('error', (err: any) => {
-        console.error('Error streaming file:', err);
-        if (!res.headersSent) res.status(500).end();
-      })
-      .pipe(res);
-
+    const upstream = await fetchDriveOriginal(oauth2Client, req.params.fileId, range, abort.signal);
+    if (!upstream.ok && upstream.status !== 206) {
+      const status = upstream.status === 404 ? 404 : upstream.status === 403 ? 403 : 502;
+      try { await upstream.body?.cancel(); } catch {}
+      return res.status(status).json({ error: 'Could not stream this file from Google Drive.' });
+    }
+    return await proxyMedia(req, res, upstream, { size, mime, name: file.data.name || 'file', inline: safeInline, range, source: 'drive-original' });
   } catch (error: any) {
+    if (abort.signal.aborted || (res as any).destroyed) return;
     await sendDriveError(res, error, driveDoc, 'Failed to stream file');
   }
 });
@@ -1037,7 +1165,7 @@ const validSharePreviewToken = (token: string, pt: string) => {
 async function shareDrive(sh: any) {
   const driveDoc = await db.collection('drives').doc(sh.driveId).get();
   if (!driveDoc.exists) return null;
-  return google.drive({ version: 'v3', auth: getDriveAuth({} as any, driveDoc, driveDoc.data()!) });
+  const auth = getDriveAuth({} as any, driveDoc, driveDoc.data()!); const drive: any = google.drive({ version: 'v3', auth }); drive.authClient = auth; return drive;
 }
 // A shared file must be the shared file itself, or (for a shared folder) a
 // direct child of that folder. Nothing else is reachable through the link.
@@ -1094,6 +1222,8 @@ async function loadShareForPreview(req: express.Request, res: express.Response) 
 }
 router.get('/share/:token/preview', rateLimit({ windowMs: 600000, max: 300 }), async (req, res) => {
   const sh = await loadShareForPreview(req, res); if (!sh) return;
+  const abort = new AbortController();
+  res.once('close', () => abort.abort());
   try {
     const drive = await shareDrive(sh);
     if (!drive) return res.status(404).json({ error: 'Drive not found' });
@@ -1102,22 +1232,22 @@ router.get('/share/:token/preview', rateLimit({ windowMs: 600000, max: 300 }), a
     const mime = resolved.meta.mimeType || 'application/octet-stream';
     if (mime.includes('application/vnd.google-apps.')) return res.status(400).json({ error: 'Preview is not available for this file type' });
     const safeInline = (/^(image\/(?!svg\+xml)|video\/|audio\/|text\/plain)/.test(mime) || mime === 'application/pdf');
-    res.setHeader('Content-Type', safeInline ? mime : 'application/octet-stream');
-    res.setHeader('Content-Disposition', contentDisposition(resolved.meta.name || sh.name, safeInline));
-    res.setHeader('Content-Security-Policy', 'sandbox');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=3600');
-    const range = req.headers.range;
-    const r = await drive.files.get(
-      { fileId: resolved.meta.id, alt: 'media' },
-      { responseType: 'stream', headers: range ? { Range: range } : {} }
-    );
-    res.status((r as any).status || 200);
-    for (const h of ['content-range', 'content-length', 'accept-ranges']) {
-      const v = (r.headers as any)?.[h]; if (v) res.setHeader(h, v as string);
+    const size = Number(resolved.meta.size || 0);
+    const parsed = parseByteRange(req.headers.range, size);
+    if (parsed === 'invalid') { res.setHeader('Content-Range', `bytes */${size}`); return res.status(416).end(); }
+    const range = parsed as ByteRange | null;
+    if (req.query.compat === '1' && mime.startsWith('video/')) {
+      const compat = await fetchCompatVideo(drive.authClient, sh.driveId, resolved.meta.id, range, abort.signal).catch(() => null);
+      if (compat) {
+        const cRange = range ? (range.start < compat.size ? { start: range.start, end: Math.min(range.end, compat.size - 1) } : null) : null;
+        if (range && !cRange) { try { await compat.response.body?.cancel(); } catch {} res.setHeader('Content-Range', `bytes */${compat.size}`); return res.status(416).end(); }
+        return await proxyMedia(req, res, compat.response, { size: compat.size, mime: compat.mime, name: resolved.meta.name || sh.name, inline: true, range: cRange, source: 'google-transcoded' });
+      }
     }
-    r.data.on('error', () => { if (!res.headersSent) res.status(500).end(); else res.end(); }).pipe(res);
-  } catch (e) { console.error('share preview', e); if (!res.headersSent) res.status(500).json({ error: 'Preview failed' }); }
+    const upstream = await fetchDriveOriginal(drive.authClient, resolved.meta.id, range, abort.signal);
+    if (!upstream.ok && upstream.status !== 206) { try { await upstream.body?.cancel(); } catch {} return res.status(502).json({ error: 'Preview failed' }); }
+    return await proxyMedia(req, res, upstream, { size, mime, name: resolved.meta.name || sh.name, inline: safeInline, range, source: 'drive-original' });
+  } catch (e) { if (!abort.signal.aborted) { console.error('share preview', e); if (!res.headersSent) res.status(500).json({ error: 'Preview failed' }); } }
 });
 router.get('/share/:token/thumb', rateLimit({ windowMs: 600000, max: 300 }), async (req, res) => {
   const sh = await loadShareForPreview(req, res); if (!sh) return;
