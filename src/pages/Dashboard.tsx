@@ -132,7 +132,14 @@ export function Dashboard() {
       { label: 'Others', size: Math.max(0, categorized - media - docs), dot: 'bg-sky-300' },
     ];
   }, [categories]);
-  const maxCatSize = Math.max(1, ...categories.map(c => c.size));
+  // Bars show each category's true share of the categorized total
+  // (Photos+Videos+Documents+Audio), not relative to the largest
+  // category — otherwise Photos always looked "full" at 206 MB.
+  const categorizedTotal = categories.filter(c => ['images','videos','documents','audio'].includes(c.key)).reduce((a,c)=>a+c.size,0);
+  const sharePct = (size: number) => categorizedTotal > 0 ? Math.min(100, (size / categorizedTotal) * 100) : 0;
+  const totalFiles = recentFiles.filter(f => !isFolder(f.mimeType)).length;
+  const latestFile = recentFiles.reduce<string | null>((acc, f) => (!acc || f.modifiedTime > acc ? f.modifiedTime : acc), null);
+  const latestLabel = latestFile ? new Date(latestFile).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : null;
   const completedUploads = tasks.filter(t => t.status === 'completed');
 
   return (
@@ -146,7 +153,14 @@ export function Dashboard() {
           <div className="min-w-0">
             <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-sm text-muted-foreground font-medium">Welcome <span className="align-middle">👋</span></motion.p>
             <motion.h1 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="text-[22px] leading-tight sm:text-4xl font-extrabold tracking-tight text-foreground break-words">{firstName}</motion.h1>
-            <p className="hidden min-[420px]:block text-sm text-muted-foreground mt-1 font-medium">{drives.length > 0 ? 'Your files are safe and synced.' : 'Connect a drive to get started.'}</p>
+            <p className="text-[12px] sm:text-sm text-muted-foreground mt-1 font-medium">{drives.length > 0 ? 'Your files are safe and synced.' : 'Connect a drive to get started.'}</p>
+            {drives.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <span className="glass rounded-full px-2 py-0.5 text-[10px] font-bold text-foreground/80 whitespace-nowrap">{totalFiles.toLocaleString()} files</span>
+                <span className="glass rounded-full px-2 py-0.5 text-[10px] font-bold text-foreground/80 whitespace-nowrap">{drives.length} {drives.length === 1 ? 'drive' : 'drives'}</span>
+                {latestLabel && <span className="glass rounded-full px-2 py-0.5 text-[10px] font-bold text-foreground/80 whitespace-nowrap">Updated {latestLabel}</span>}
+              </div>
+            )}
           </div>
           <button onClick={() => navigate('/analytics')} className="flex items-center gap-2.5 glass-strong rounded-[1.5rem] px-3 py-2.5 text-left flex-1 min-w-0 max-w-[13.5rem] ml-auto active:scale-[0.98] transition-transform" aria-label="Storage details">
             <span className="relative w-12 h-12 shrink-0">
@@ -190,8 +204,9 @@ export function Dashboard() {
                 <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
               </div>
               <div className="mt-3.5 h-1.5 rounded-full bg-muted overflow-hidden">
-                <div className={`h-full rounded-full bg-gradient-to-r ${c.grad} transition-all duration-700`} style={{ width: `${c.size > 0 ? Math.max(4, (c.size / maxCatSize) * 100) : 0}%` }} />
+                <div className={`h-full rounded-full bg-gradient-to-r ${c.grad} transition-all duration-700`} style={{ width: `${sharePct(c.size)}%` }} />
               </div>
+              <p className="mt-1.5 text-[10px] font-semibold text-muted-foreground">{categorizedTotal > 0 ? `${sharePct(c.size) >= 1 ? Math.round(sharePct(c.size)) : sharePct(c.size).toFixed(1)}% of categorized size` : 'No categorized files yet'}</p>
             </motion.button>
           ))}
         </div>
