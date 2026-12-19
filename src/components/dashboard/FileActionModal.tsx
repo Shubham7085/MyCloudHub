@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { X, Trash2, Edit2, Download, Link as LinkIcon, Check, Share2, Archive } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
+import { downloadWithNotification } from '../../lib/download';
 
 interface FileActionModalProps {
   isOpen: boolean;
@@ -76,7 +77,7 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                 <Button 
                   variant="outline" 
                   className="justify-start w-full"
-                  onClick={() => window.open(`/api/drives/${driveId}/files/${file.id}/download`, '_blank')}
+                  onClick={() => void downloadWithNotification(`/api/drives/${driveId}/files/${file.id}/download`, file.name, Number(file.size) || undefined)}
                 >
                   <Download className="w-4 h-4 mr-2" /> Download
                 </Button>
@@ -89,7 +90,7 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                   {copied ? 'Link Copied!' : 'Copy Link'}
                 </Button>
                 {file.mimeType?.includes('folder') ? (
-                  <Button variant="outline" className="justify-start w-full" onClick={() => window.open(`/api/drives/${driveId}/folders/${file.id}/zip`, '_blank')}>
+                  <Button variant="outline" className="justify-start w-full" onClick={() => void downloadWithNotification(`/api/drives/${driveId}/folders/${file.id}/zip`, `${file.name}.zip`)}>
                     <Archive className="w-4 h-4 mr-2" /> Folder ZIP download
                   </Button>
                 ) : (

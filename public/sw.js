@@ -1,6 +1,6 @@
 /* MyCloudHub service worker: app-shell cache only.
    NEVER caches /api/, auth, Drive files, thumbnails or streams. */
-const CACHE = 'mycloudhub-shell-v2';
+const CACHE = 'mycloudhub-shell-v3';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.png', '/logo-icon.png', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -31,4 +31,12 @@ self.addEventListener('fetch', (e) => {
       return hit || net;
     }));
   }
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) { if ('focus' in c) return c.focus(); }
+    return clients.openWindow('/');
+  }));
 });

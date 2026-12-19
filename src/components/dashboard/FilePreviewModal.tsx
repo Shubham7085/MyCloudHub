@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { X as CloseIcon, ExternalLink, File as FileIcon, ArrowLeft, ChevronLeft, ChevronRight, Download, Image as ImageIcon } from 'lucide-react';
+import { downloadWithNotification } from '../../lib/download';
 import { useEffect, useRef, useState, useCallback, type TouchEvent as ReactTouchEvent } from 'react';
 import { Button } from '../ui/Button';
 import { needsThumbPreview, driveThumbUrl, directThumbUrl, formatSize, formatDate } from '../../lib/fileUtils';
@@ -128,7 +129,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
             )}
             {current.driveId && (
               <Button variant="ghost" size="icon" className="text-white hover:bg-white/20 w-10 h-10 rounded-full" aria-label="Download"
-                onClick={() => window.open(`/api/drives/${current.driveId}/files/${current.id}/download`, '_blank')}>
+                onClick={() => void downloadWithNotification(`/api/drives/${current.driveId}/files/${current.id}/download`, current.name, Number(current.size) || undefined)}>
                 <Download className="w-5 h-5" />
               </Button>
             )}

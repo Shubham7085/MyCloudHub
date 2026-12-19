@@ -16,6 +16,7 @@ import { BulkAiAnalyze } from '../components/dashboard/BulkAiAnalyze';
 import { LogOut, User, Mail, Globe, Palette, Camera, HardDrive, ShieldCheck, Bell, Trash2, LayoutGrid, UploadCloud, ChevronRight, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { notifySystem, requestNotificationPermission } from '../lib/notify';
 
 const profileSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
@@ -131,14 +132,13 @@ export function Profile() {
   };
 
   const toggleNotifications = async (on: boolean) => {
-    if (on && 'Notification' in window && Notification.permission === 'default') {
-      const perm = await Notification.requestPermission();
-      if (perm !== 'granted') { prefs.setPrefs({ notifications: false }); return; }
-    }
-    prefs.setPrefs({ notifications: on });
-    if (on && 'Notification' in window && Notification.permission === 'granted') {
-      new Notification('MyCloudHub', { body: 'Notifications on ho gaye.' });
-    }
+    if (!on) { prefs.setPrefs({ notifications: false }); return; }
+    const perm = await requestNotificationPermission();
+    if (perm === 'unsupported') { toast('This browser does not support notifications. In-app messages will still be shown.', 'error'); prefs.setPrefs({ notifications: false }); return; }
+    if (perm !== 'granted') { toast('Notifications are blocked in the browser. Allow them in the site settings, then turn this on again.', 'error'); prefs.setPrefs({ notifications: false }); return; }
+    prefs.setPrefs({ notifications: true });
+    toast('Notifications are on. You will be notified when uploads and downloads finish.', 'success');
+    setTimeout(() => void notifySystem('MyCloudHub', 'Notifications are on.'), 50);
   };
 
   return (

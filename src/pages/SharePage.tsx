@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { Download, Lock } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
+import { downloadWithNotification } from '../lib/download';
 
 export function SharePage() {
   const { token } = useParams();
@@ -24,14 +25,7 @@ export function SharePage() {
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [token]);
 
-  const download = async () => {
-    const r = await fetch(`/api/drives/share/${token}/download`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
-    if (!r.ok) { const d = await r.json().catch(() => ({})); setError(d.error || 'Download failed'); return; }
-    const blob = await r.blob();
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = name || 'shared-file'; a.click();
-    URL.revokeObjectURL(a.href);
-  };
+  const download = async () => { await downloadWithNotification(`/api/drives/share/${token}/download`, name || 'shared-file', undefined, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) }); };
 
   return (
     <div className="min-h-screen bg-background flex items-center justify-center px-4">
