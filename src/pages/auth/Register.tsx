@@ -1,48 +1,59 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useForm } from 'react-hook-form';
-import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
-import { Mail, Lock, User } from 'lucide-react';
+import { Mail, Lock, User, ShieldCheck, ArrowLeft } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
-
-const registerSchema = z.object({
-  name: z.string().min(1, 'Name is required'),
-  email: z.string().email('Please enter a valid email address'),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
-});
-
-type RegisterForm = z.infer<typeof registerSchema>;
 
 export function Register() {
   const navigate = useNavigate();
   const setUser = useAuthStore((s) => s.setUser);
-  const [serverError, setServerError] = useState<string | null>(null);
+  const [step, setStep] = useState<1 | 2>(1);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [otp, setOtp] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
 
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<RegisterForm>({
-    resolver: zodResolver(registerSchema)
-  });
+  useEffect(() => {
+    if (!cooldown) return;
+    const t = setInterval(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearInterval(t);
+  }, [cooldown > 0]);
 
-  const onSubmit = async (data: RegisterForm) => {
-    setServerError(null);
+  const post = async (url: string, body: any) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify(body) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(data.error || 'Kuch galat ho gaya'), { retryAfter: data.retryAfter });
+    return data;
+  };
+
+  const sendOtp = async () => {
+    setError(null); setInfo(null);
+    if (name.trim().length < 2) return setError('Apna naam likho');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) return setError('Sahi email likho');
+    setBusy(true);
     try {
-      const response = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify(data)
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || 'Failed to create account');
-      }
-      setUser(result.user);
-      navigate('/');
-    } catch (error: any) {
-      setServerError(error.message || 'Failed to create account');
-    }
+      const d = await post('/api/auth/register/send-otp', { name: name.trim(), email: email.trim() });
+      setStep(2); setCooldown(60);
+      setInfo(d.message || 'OTP bhej diya hai. Inbox ke saath Spam folder bhi check karo.');
+    } catch (e: any) { setError(e.message); if (e.retryAfter) { setStep(2); setCooldown(e.retryAfter); } }
+    finally { setBusy(false); }
+  };
+
+  const verify = async () => {
+    setError(null);
+    if (!/^\d{6}$/.test(otp)) return setError('Email par aaya 6-digit OTP likho');
+    if (password.length < 8) return setError('Password kam se kam 8 character ka rakho');
+    setBusy(true);
+    try {
+      const d = await post('/api/auth/register/verify', { name: name.trim(), email: email.trim(), otp, password });
+      setUser(d.user); navigate('/');
+    } catch (e: any) { setError(e.message); }
+    finally { setBusy(false); }
   };
 
   return (
@@ -50,63 +61,58 @@ export function Register() {
       <div className="mb-8">
         <h1 className="text-2xl font-bold tracking-tight text-foreground">Create your account</h1>
         <p className="text-sm text-muted-foreground mt-2">
-          Start managing all your cloud storage from one place.
+          {step === 1 ? 'Naam aur email likho, hum email par 6-digit OTP bhejenge.' : `${email} par OTP bheja hai. Code aur password likh kar account banao.`}
         </p>
+        <div className="flex gap-2 mt-4" aria-hidden>
+          <span className="h-1.5 flex-1 rounded-full bg-gradient-to-r from-blue-600 to-violet-600" />
+          <span className={`h-1.5 flex-1 rounded-full ${step === 2 ? 'bg-gradient-to-r from-blue-600 to-violet-600' : 'bg-slate-200 dark:bg-slate-700'}`} />
+        </div>
       </div>
 
-      {serverError && (
-        <div className="mb-5 p-3 rounded-xl bg-red-50 text-red-600 text-sm font-medium border border-red-100">
-          {serverError}
+      {error && <div className="mb-5 p-3 rounded-xl bg-red-50 text-red-600 text-sm font-medium border border-red-100">{error}</div>}
+      {info && !error && <div className="mb-5 p-3 rounded-xl bg-emerald-50 text-emerald-700 text-sm font-medium border border-emerald-100">{info}</div>}
+
+      {step === 1 ? (
+        <div className="space-y-5">
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1.5">Full name</label>
+            <Input value={name} onChange={(e: any) => setName(e.target.value)} type="text" placeholder="Apna naam" autoComplete="name" icon={<User className="w-4 h-4" />} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1.5">Email address</label>
+            <Input value={email} onChange={(e: any) => setEmail(e.target.value)} type="email" placeholder="name@example.com" autoComplete="email" icon={<Mail className="w-4 h-4" />} />
+          </div>
+          <Button type="button" className="w-full" isLoading={busy} onClick={sendOtp}>Send OTP</Button>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1.5">Email OTP</label>
+            <Input value={otp} onChange={(e: any) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit code"
+              icon={<ShieldCheck className="w-4 h-4" />} className="tracking-[0.35em] text-lg font-bold" />
+            <p className="mt-1.5 text-xs text-muted-foreground">Code 10 minute valid hai. Na mile to Spam folder check karo.</p>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1.5">Password</label>
+            <Input value={password} onChange={(e: any) => setPassword(e.target.value)} type="password"
+              placeholder="At least 8 characters" autoComplete="new-password" icon={<Lock className="w-4 h-4" />} />
+          </div>
+          <Button type="button" className="w-full" isLoading={busy} onClick={verify}>Verify OTP & Create account</Button>
+          <div className="flex items-center justify-between text-sm">
+            <button type="button" className="inline-flex items-center gap-1 text-muted-foreground hover:opacity-80" onClick={() => { setStep(1); setError(null); }}>
+              <ArrowLeft className="w-4 h-4" /> Email badlo
+            </button>
+            <button type="button" disabled={cooldown > 0 || busy} className="font-medium text-primary disabled:opacity-50" onClick={sendOtp}>
+              {cooldown > 0 ? `Resend OTP (${cooldown}s)` : 'Resend OTP'}
+            </button>
+          </div>
         </div>
       )}
 
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-        <div>
-          <label className="block text-sm font-medium text-foreground mb-1.5">Full name</label>
-          <Input
-            {...register('name')}
-            type="text"
-            placeholder="Jane Doe"
-            icon={<User className="w-4 h-4" />}
-            className={errors.name ? 'border-red-500 focus-visible:ring-red-500' : ''}
-          />
-          {errors.name && <p className="mt-1.5 text-xs font-medium text-red-500">{errors.name.message}</p>}
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-foreground mb-1.5">Email address</label>
-          <Input
-            {...register('email')}
-            type="email"
-            placeholder="name@company.com"
-            icon={<Mail className="w-4 h-4" />}
-            className={errors.email ? 'border-red-500 focus-visible:ring-red-500' : ''}
-          />
-          {errors.email && <p className="mt-1.5 text-xs font-medium text-red-500">{errors.email.message}</p>}
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-foreground mb-1.5">Password</label>
-          <Input
-            {...register('password')}
-            type="password"
-            placeholder="At least 8 characters"
-            icon={<Lock className="w-4 h-4" />}
-            className={errors.password ? 'border-red-500 focus-visible:ring-red-500' : ''}
-          />
-          {errors.password && <p className="mt-1.5 text-xs font-medium text-red-500">{errors.password.message}</p>}
-        </div>
-
-        <Button type="submit" className="w-full" isLoading={isSubmitting}>
-          Create account
-        </Button>
-      </form>
-
       <p className="mt-8 text-center text-sm text-muted-foreground">
         Already have an account?{' '}
-        <Link to="/login" className="font-medium text-primary hover:opacity-80 transition-opacity">
-          Log in
-        </Link>
+        <Link to="/login" className="font-medium text-primary hover:opacity-80 transition-opacity">Log in</Link>
       </p>
     </div>
   );

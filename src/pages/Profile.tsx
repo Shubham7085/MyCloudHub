@@ -48,6 +48,8 @@ export function Profile() {
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
   const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [aiStatus,setAiStatus]=useState<any>(null);
+  useEffect(()=>{fetch('/api/drives/ai/status',{credentials:'include'}).then(r=>r.json()).then(setAiStatus).catch(()=>setAiStatus({configured:false}));},[]);
   const [pwBusy, setPwBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -280,6 +282,7 @@ export function Profile() {
               <span className="text-sm font-medium text-foreground">
                 <span className="flex items-center gap-2"><Sparkles className="w-4 h-4 text-violet-500" /> AI photo search & tags</span>
                 <span className="block text-xs text-muted-foreground mt-1 font-normal">On karne par photo ka chhota thumbnail Google Gemini (free) ko jayega tags/caption ke liye, original photo nahi. Phir "beach wali photo" jaise search chalega. Band rakho to kuch nahi jayega.</span>
+                <span className="block text-xs mt-1 font-normal text-muted-foreground">{aiStatus ? (aiStatus.configured ? `AI ready hai · model ${aiStatus.model}` : 'AI key server par nahi mili — Vercel me GEMINI_API_KEY dal kar redeploy karo') : 'AI status check ho raha hai…'}</span>
               </span>
               <button role="switch" aria-checked={prefs.aiEnabled} aria-label="AI photo search" onClick={() => prefs.setPrefs({ aiEnabled: !prefs.aiEnabled })}
                 className={`w-12 h-7 shrink-0 rounded-full p-1 transition-colors ${prefs.aiEnabled ? 'bg-gradient-to-r from-blue-600 to-violet-600' : 'bg-muted'}`}>

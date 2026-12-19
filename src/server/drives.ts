@@ -281,11 +281,12 @@ router.post('/:id/upload/session', requireAuth, async (req: AuthRequest, res) =>
 // GEMINI_API_KEY is set in the hosting env (never in chat/repo). The client
 // sends a small (<=512px) JPEG thumbnail, never the original photo.
 const geminiKey = () => process.env.GEMINI_API_KEY || '';
+const geminiModel = () => process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'; // gemini-2.0-flash shut down 2026-06-01; 3.5-flash-lite is current free-tier replacement
 async function aiEnabledFor(userId: string): Promise<boolean> {
   try { const u = await db.collection('users').doc(userId).get(); return u.exists && u.data()?.preferences?.aiEnabled === true; } catch { return false; }
 }
 router.get('/ai/status', requireAuth, async (req: AuthRequest, res) => {
-  res.json({ configured: !!geminiKey(), enabled: await aiEnabledFor(req.user!.id) });
+  res.json({ configured: !!geminiKey(), enabled: await aiEnabledFor(req.user!.id), model: geminiModel() });
 });
 router.post('/ai/analyze', requireAuth, rateLimit({ windowMs: 3600000, max: 60 }), async (req: AuthRequest, res) => {
   const { driveId, fileId, name, mimeType, size, imageBase64 } = req.body || {};
@@ -296,14 +297,24 @@ router.post('/ai/analyze', requireAuth, rateLimit({ windowMs: 3600000, max: 60 }
   const driveDoc = await db.collection('drives').doc(driveId).get();
   if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
   try {
-    const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+    const model = geminiModel();
     const prompt = 'Describe this image for a personal photo library search index. Reply ONLY with JSON: {"tags":["8-12 short lowercase tags in English and Hinglish, e.g. beach, samundar, family, shaadi, document, bill"],"caption":"one short sentence describing the image","ocrText":"all readable text in the image, empty string if none"}';
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey() },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: imageBase64 } }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } }),
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: 'image/jpeg', data: imageBase64 } }] }], generationConfig: { responseMimeType: 'application/json' } }),
     });
-    if (!r.ok) { console.error('Gemini error', r.status); return res.status(502).json({ error: 'AI service se jawab nahi aaya, baad me try karo.' }); }
+    if (!r.ok) {
+      const detail = await r.json().catch(() => null) as any;
+      const gmsg = String(detail?.error?.message || '').replace(/AIza[\w-]+/g, '[key]').slice(0, 220);
+      console.error('Gemini error', r.status, model, gmsg);
+      const hint = r.status === 404 ? 'AI model purana/band ho gaya hai — app update chahiye.'
+        : r.status === 400 && /api key/i.test(gmsg) ? 'GEMINI_API_KEY galat hai — Vercel me sahi key dal kar redeploy karo.'
+        : r.status === 403 ? 'Gemini free tier is project par band hai ya key par restriction hai — AI Studio me project/key check karo.'
+        : r.status === 429 ? 'Gemini free limit khatm ho gayi hai — kuch der baad try karo.'
+        : 'AI service se jawab nahi aaya, baad me try karo.';
+      return res.status(502).json({ error: hint, code: 'GEMINI_' + r.status, model, detail: gmsg || undefined });
+    }
     const data: any = await r.json();
     const text = data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '{}';
     let parsed: any = {}; try { parsed = JSON.parse(text); } catch {}

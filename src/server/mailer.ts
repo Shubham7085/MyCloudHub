@@ -27,7 +27,7 @@ export async function sendEmail(to: string, subject: string, html: string, text:
         Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ from: fromAddress(), to: [to], subject, html, text }),
+      body: JSON.stringify({ from: fromAddress(), to: [to], reply_to: process.env.SMTP_USER || undefined, subject, html, text }),
     });
     if (!res.ok) {
       const body = await res.text().catch(() => '');
@@ -44,7 +44,7 @@ export async function sendEmail(to: string, subject: string, html: string, text:
       secure: Number(process.env.SMTP_PORT || 465) === 465,
       auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
     });
-    await transporter.sendMail({ from: fromAddress(), to, subject, html, text });
+    await transporter.sendMail({ from: fromAddress(), replyTo: process.env.SMTP_USER || undefined, to, subject, html, text, headers: { 'X-Entity-Ref-ID': `mycloudhub-${Date.now()}` } });
     return true;
   }
 
@@ -53,7 +53,7 @@ export async function sendEmail(to: string, subject: string, html: string, text:
 
 export function passwordResetEmail(name: string, resetUrl: string, appUrl: string) {
   const safeName = (name || 'there').replace(/[<>&"]/g, '');
-  const subject = 'MyCloudHub — Reset your password / Password reset karein';
+  const subject = 'Your MyCloudHub password reset link';
   const text = [
     `Hi ${safeName},`,
     '',
@@ -81,13 +81,35 @@ export function passwordResetEmail(name: string, resetUrl: string, appUrl: strin
 <table role="presentation" cellpadding="0" cellspacing="0" align="center"><tr><td style="border-radius:999px;background:linear-gradient(90deg,#2563eb,#9333ea);">
 <a href="${resetUrl}" style="display:inline-block;padding:14px 34px;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none;border-radius:999px;">Reset Password</a>
 </td></tr></table>
-<p style="margin:22px 0 6px;font-size:13px;color:#64748b;">Button kaam na kare to ye link copy karke browser me kholein:</p>
-<p style="margin:0 0 18px;font-size:12px;word-break:break-all;"><a href="${resetUrl}" style="color:#4f46e5;">${resetUrl}</a></p>
+<p style="margin:22px 0 18px;font-size:13px;color:#64748b;">Button kaam na kare to email ke plain-text hisse me diya link copy karke browser me kholein.</p>
 <p style="margin:0;font-size:13px;color:#64748b;">Agar ye request aapne nahi ki, to is email ko ignore karein — aapka password nahi badlega.</p>
 </td></tr>
 <tr><td style="padding:18px 32px 26px;text-align:center;font-size:12px;color:#94a3b8;">MyCloudHub · Your files are safe and synced.</td></tr>
 </table>
 </td></tr></table>
 </body></html>`;
+  return { subject, html, text };
+}
+
+export function otpEmail(name: string, otp: string) {
+  const safeName = (name || 'there').replace(/[<>&"]/g, '');
+  const subject = 'Your MyCloudHub verification code';
+  const text = [
+    `Hi ${safeName},`, '',
+    `Your MyCloudHub verification code is: ${otp}`, '',
+    'Ye code 10 minute ke liye valid hai. Account banane ke liye website par ye code dalen.',
+    'Agar ye request aapne nahi ki, to is email ko ignore karein.', '',
+    '— MyCloudHub',
+  ].join('\n');
+  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#eef1ff;font-family:Arial,sans-serif;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 12px;"><tr><td align="center">
+<table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;width:100%;background:#ffffff;border-radius:24px;padding:32px;">
+<tr><td style="text-align:center;color:#0f1e4d;font-size:24px;font-weight:800;">MyCloudHub</td></tr>
+<tr><td style="padding-top:18px;color:#1e293b;font-size:15px;line-height:1.65;">
+<p style="margin:0 0 12px;">Hi <strong>${safeName}</strong>,</p>
+<p style="margin:0 0 16px;">Account banane ke liye apna verification code neeche hai. Ye code <strong>10 minute</strong> ke liye valid hai.</p>
+<div style="text-align:center;font-size:36px;font-weight:800;letter-spacing:10px;color:#4f46e5;background:#eef2ff;border-radius:16px;padding:16px 8px;">${otp}</div>
+<p style="margin:18px 0 0;font-size:13px;color:#64748b;">Agar ye request aapne nahi ki, to is email ko ignore karein. Code kisi ke saath share na karein.</p>
+</td></tr></table></td></tr></table></body></html>`;
   return { subject, html, text };
 }
