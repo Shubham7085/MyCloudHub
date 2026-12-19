@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { X as CloseIcon, ExternalLink, File as FileIcon, ArrowLeft, ChevronLeft, ChevronRight, Download } from 'lucide-react';
+import { X as CloseIcon, ExternalLink, File as FileIcon, ArrowLeft, ChevronLeft, ChevronRight, Download, Image as ImageIcon } from 'lucide-react';
 import { useEffect, useRef, useState, useCallback, type TouchEvent as ReactTouchEvent } from 'react';
 import { Button } from '../ui/Button';
 import { needsThumbPreview, driveThumbUrl, formatSize, formatDate } from '../../lib/fileUtils';
@@ -11,17 +11,22 @@ export interface PreviewableFile {
 interface Props { file: PreviewableFile | null; files?: PreviewableFile[]; onClose: () => void; }
 
 const streamUrlOf = (f: PreviewableFile) => f.driveId ? `/api/drives/${f.driveId}/files/${f.id}/stream` : undefined;
-// HEIC/HEIF/TIFF: Google thumbnail (converted JPEG). Others: original stream.
-const imageSrcOf = (f: PreviewableFile) =>
-  needsThumbPreview(f.mimeType, f.name)
-    ? (driveThumbUrl(f.driveId, f.id, 1600) || f.thumbnailLink?.replace(/=s\d+(-c)?$/, '=s1600'))
-    : (streamUrlOf(f) || driveThumbUrl(f.driveId, f.id, 1600) || f.thumbnailLink?.replace(/=s\d+(-c)?$/, '=s1600'));
+// Progressive loading: instant small thumbnail (already cached from list),
+// then a ~1600px medium preview. The original (often 12-17MB PNG) loads
+// only on HD tap or deep zoom - never just to open the viewer.
+const thumbSrcOf = (f: PreviewableFile, size: number) =>
+  driveThumbUrl(f.driveId, f.id, size) || f.thumbnailLink?.replace(/=s\d+(-c)?$/, `=s${size}`);
+const mediumSrcOf = (f: PreviewableFile) => thumbSrcOf(f, 1600) || streamUrlOf(f);
+const originalSrcOf = (f: PreviewableFile) =>
+  needsThumbPreview(f.mimeType, f.name) ? thumbSrcOf(f, 2048) : (streamUrlOf(f) || thumbSrcOf(f, 2048));
 
 export function FilePreviewModal({ file, files, onClose }: Props) {
   const list = files && files.length ? files : (file ? [file] : []);
   const [index, setIndex] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [failed, setFailed] = useState<Record<string, boolean>>({});
+  const [hd, setHd] = useState<Record<string, boolean>>({});
+  const [loaded, setLoaded] = useState<Record<string, boolean>>({});
   const pushedRef = useRef(false);
   const onCloseRef = useRef(onClose); onCloseRef.current = onClose;
   const touchRef = useRef<{ x: number; y: number; dist: number } | null>(null);
@@ -64,7 +69,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   useEffect(() => {
     [index - 1, index + 1].forEach(i => {
       const f = list[i];
-      if (f?.mimeType?.includes('image')) { const img = new Image(); img.src = imageSrcOf(f) || ''; }
+      if (f?.mimeType?.includes('image')) { const img = new Image(); img.src = mediumSrcOf(f) || ''; }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, list.length]);
@@ -78,9 +83,10 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
     if (pushedRef.current && (window.history.state as any)?.mchPreview) window.history.back();
     else onClose();
   };
-  const imgSrc = failed[current.id]
-    ? (driveThumbUrl(current.driveId, current.id, 1600) || current.thumbnailLink?.replace(/=s\d+(-c)?$/, '=s1600'))
-    : imageSrcOf(current);
+  const wantOriginal = !!hd[current.id] || zoom > 1.6;
+  const imgSrc = failed[current.id] ? thumbSrcOf(current, 800)
+    : wantOriginal ? originalSrcOf(current) : mediumSrcOf(current);
+  const blurSrc = thumbSrcOf(current, 400);
 
   const onTouchStart = (e: ReactTouchEvent) => {
     if (e.touches.length === 2) {
@@ -115,6 +121,12 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
           </Button>
           <span className="text-white/90 text-sm font-semibold">{index + 1} / {list.length}</span>
           <div className="flex items-center gap-1">
+            {isImage && current.driveId && !needsThumbPreview(current.mimeType, current.name) && (
+              <Button variant="ghost" className={`gap-1 h-10 px-3 rounded-full ${hd[current.id] ? 'bg-white text-black' : 'text-white bg-white/10 hover:bg-white/20'}`} aria-label="HD original"
+                onClick={() => setHd(h => ({ ...h, [current.id]: !h[current.id] }))}>
+                <ImageIcon className="w-4 h-4" /> HD
+              </Button>
+            )}
             {current.driveId && (
               <Button variant="ghost" size="icon" className="text-white hover:bg-white/20 w-10 h-10 rounded-full" aria-label="Download"
                 onClick={() => window.open(`/api/drives/${current.driveId}/files/${current.id}/download`, '_blank')}>
@@ -134,11 +146,20 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
 
         <div className="absolute inset-0 flex items-center justify-center overflow-hidden" onClick={onTap}>
           {isImage ? (
-            <motion.img key={current.id} initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.22 }}
-              src={imgSrc} alt={current.name} draggable={false} referrerPolicy="no-referrer"
-              onError={() => setFailed(f => ({ ...f, [current.id]: true }))}
-              style={{ transform: `scale(${zoom})` }}
-              className="max-w-full max-h-[86vh] object-contain shadow-2xl transition-transform duration-200" />
+            <div key={current.id} className="relative flex items-center justify-center max-w-full max-h-[86vh]" style={{ transform: `scale(${zoom})` }}>
+              {blurSrc && !loaded[current.id + (wantOriginal ? ':hd' : ':med')] && (
+                <img src={blurSrc} alt="" aria-hidden draggable={false} referrerPolicy="no-referrer"
+                  className="max-w-full max-h-[86vh] object-contain blur-md scale-[1.02] opacity-90" />
+              )}
+              <motion.img initial={{ opacity: 0 }} animate={{ opacity: loaded[current.id + (wantOriginal ? ':hd' : ':med')] ? 1 : 0 }} transition={{ duration: 0.25 }}
+                src={imgSrc} alt={current.name} draggable={false} referrerPolicy="no-referrer" decoding="async"
+                onLoad={() => setLoaded(l => ({ ...l, [current.id + (wantOriginal ? ':hd' : ':med')]: true }))}
+                onError={() => setFailed(f => ({ ...f, [current.id]: true }))}
+                className={`${blurSrc && !loaded[current.id + (wantOriginal ? ':hd' : ':med')] ? 'absolute inset-0 m-auto' : ''} max-w-full max-h-[86vh] object-contain shadow-2xl`} />
+              {!loaded[current.id + (wantOriginal ? ':hd' : ':med')] && (
+                <span className="absolute bottom-3 left-1/2 -translate-x-1/2 text-white/90 text-xs bg-black/50 rounded-full px-3 py-1 backdrop-blur">{wantOriginal ? 'HD load ho raha hai…' : 'Photo load ho rahi hai…'}</span>
+              )}
+            </div>
           ) : isVideo && streamUrlOf(current) ? (
             <video key={current.id} src={streamUrlOf(current)} poster={driveThumbUrl(current.driveId, current.id, 800)}
               controls autoPlay playsInline className="max-w-full max-h-[86vh] shadow-2xl" />

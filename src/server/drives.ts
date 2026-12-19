@@ -680,7 +680,7 @@ router.get('/:id/files/:fileId/thumbnail', requireAuth, async (req: AuthRequest,
   try {
     const oauth2Client = getDriveAuth(req, driveDoc, driveRecord);
     const drive = google.drive({ version: 'v3', auth: oauth2Client });
-    const file = await drive.files.get({ fileId: req.params.fileId, fields: 'thumbnailLink,mimeType' });
+    const file = await drive.files.get({ fileId: req.params.fileId, fields: 'thumbnailLink,mimeType,modifiedTime,size' });
     const link = file.data.thumbnailLink;
     if (!link) return res.status(404).json({ error: 'No thumbnail available' });
     const size = Math.min(2048, Math.max(64, parseInt(String(req.query.size || '400'), 10) || 400));
@@ -692,9 +692,12 @@ router.get('/:id/files/:fileId/thumbnail', requireAuth, async (req: AuthRequest,
     if (!upstream.ok) return res.status(502).json({ error: 'Thumbnail fetch failed' });
     const buf = Buffer.from(await upstream.arrayBuffer());
     const ct = upstream.headers.get('content-type') || 'image/jpeg'; if(!ct.startsWith('image/')||buf.length>10*1024*1024) return res.status(502).json({error:'Invalid thumbnail'});
+    const etag = `"thumb-${req.params.fileId}-${size}-${file.data.modifiedTime || ''}-${file.data.size || ''}"`;
+    res.setHeader('ETag', etag);
     res.setHeader('Content-Type', ct);
     res.setHeader('X-Content-Type-Options','nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('Cache-Control', 'private, max-age=604800, stale-while-revalidate=86400');
+    if (req.headers['if-none-match'] === etag) return res.status(304).end();
     res.setHeader('Content-Length', String(buf.length));
     res.send(buf);
   } catch (error: any) {
