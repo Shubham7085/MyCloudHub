@@ -56,7 +56,7 @@ export function ResetPassword() {
         <div className="mx-auto w-12 h-12 bg-emerald-500/10 rounded-full flex items-center justify-center mb-6">
           <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
         </div>
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">Password badal gaya 🎉</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">Password changed 🎉</h1>
         <p className="text-sm text-muted-foreground mt-3 mb-8">Now log in with your new password. Taking you to the login page…</p>
         <Link to="/login"><Button className="w-full">Log in</Button></Link>
       </div>

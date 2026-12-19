@@ -101,7 +101,7 @@ export function Register() {
           <Button type="button" className="w-full" isLoading={busy} onClick={verify}>Verify OTP & Create account</Button>
           <div className="flex items-center justify-between text-sm">
             <button type="button" className="inline-flex items-center gap-1 text-muted-foreground hover:opacity-80" onClick={() => { setStep(1); setError(null); }}>
-              <ArrowLeft className="w-4 h-4" /> Email badlo
+              <ArrowLeft className="w-4 h-4" /> Change email
             </button>
             <button type="button" disabled={cooldown > 0 || busy} className="font-medium text-primary disabled:opacity-50" onClick={sendOtp}>
               {cooldown > 0 ? `Resend OTP (${cooldown}s)` : 'Resend OTP'}

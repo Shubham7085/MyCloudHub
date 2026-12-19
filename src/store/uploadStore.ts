@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import { toast } from './toastStore';
 import { maybeAnalyzeUploaded } from '../lib/aiClient';
-import { notifyDone, notifyProgress, clearProgress, fmtBytes, fmtEta } from '../lib/notify';
+import { notifyDone, notifyProgress, notifySystem, clearProgress, fmtBytes, fmtEta } from '../lib/notify';
+import { useDriveStore } from './driveStore';
+import { pickUploadDrive, isOverCap } from '../lib/driveCap';
 
 export const MAX_UPLOAD_FILES = 1000;
 export const UPLOAD_CONCURRENCY = 4;
@@ -75,18 +77,48 @@ export const useUploadStore = create<UploadState>((set, get) => ({
     if (skipped > 0) toast(`A maximum of ${MAX_UPLOAD_FILES} files can be uploaded at once. ${skipped} file${skipped === 1 ? '' : 's'} were skipped — select them again later.`, 'error');
     if (!accepted.length) return { added: 0, skipped };
     const saved = getSavedSessions();
-    const newTasks: UploadTask[] = accepted.map(file => ({
-      id: crypto.randomUUID(), file, driveId, folderId,
-      progress: 0, status: 'pending', uploadedBytes: 0, totalBytes: file.size,
-      uploadUrl: saved.find(x => x.name === file.name && x.size === file.size)?.uploadUrl,
-    }));
+    // 90% fill cap: route each file to a drive that stays under 90% used
+    // (counting already-queued uploads). Explicit folder uploads stay put
+    // unless that drive is at/over the cap, then they go to root elsewhere.
+    const drives = useDriveStore.getState().drives;
+    const reserved = new Map<string, number>();
+    for (const t of get().tasks)
+      if (t.status === 'pending' || t.status === 'uploading' || t.status === 'paused')
+        reserved.set(t.driveId, (reserved.get(t.driveId) || 0) + t.totalBytes - t.uploadedBytes);
+    const newTasks: UploadTask[] = [];
+    let capSkipped = 0; const warned = new Set<string>();
+    for (const file of accepted) {
+      const target = drives.length ? pickUploadDrive(drives, file.size, reserved, driveId) : null;
+      if (drives.length && !target) { capSkipped++; continue; }
+      const destId = target ? target.id : driveId;
+      const destFolder = destId === driveId ? folderId : 'root';
+      reserved.set(destId, (reserved.get(destId) || 0) + file.size);
+      if (target && isOverCap(target, (reserved.get(destId) || 0) - file.size) === false &&
+          (target.used_space + (reserved.get(destId) || 0)) / target.total_space >= 0.85 && !warned.has(destId)) {
+        warned.add(destId);
+        const label = target.email || target.name || 'A drive';
+        toast(`${label} is almost 90% full — new uploads will go to another drive.`, 'info');
+        void notifySystem('Drive almost full', `${label} is nearing the 90% limit. New uploads will use another drive.`, `drive-cap-${destId}`);
+      }
+      newTasks.push({
+        id: crypto.randomUUID(), file, driveId: destId, folderId: destFolder,
+        progress: 0, status: 'pending', uploadedBytes: 0, totalBytes: file.size,
+        uploadUrl: destId === driveId ? saved.find(x => x.name === file.name && x.size === file.size)?.uploadUrl : undefined,
+      });
+    }
+    if (capSkipped > 0) {
+      const msg = `All drives are at or over 90% full, so ${capSkipped} file${capSkipped === 1 ? '' : 's'} could not be uploaded. Connect another drive or free up space.`;
+      toast(msg, 'error');
+      void notifySystem('No drive under 90%', msg, 'drive-cap-none');
+    }
+    if (!newTasks.length) return { added: 0, skipped: skipped + capSkipped };
     if (newTasks.some(t => t.uploadUrl)) toast('The earlier upload will resume from where it stopped.', 'info');
     if (!get().tasks.some(t => t.status === 'pending' || t.status === 'uploading' || t.status === 'paused')) batchIds = new Set();
     newTasks.forEach(t => batchIds.add(t.id));
     set(state => ({ tasks: [...state.tasks, ...newTasks] }));
     get().pumpQueue();
     reportUploadProgress(get().tasks, true);
-    return { added: accepted.length, skipped };
+    return { added: newTasks.length, skipped: skipped + capSkipped };
   },
 
   pumpQueue: () => {
