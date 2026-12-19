@@ -1,6 +1,5 @@
 import { NavLink } from 'react-router-dom';
 import { 
-  Cloud, 
   Home, 
   Folder, 
   Clock, 
@@ -11,6 +10,7 @@ import {
   HardDrive
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { Logo } from '../ui/Logo';
 import { motion } from 'motion/react';
 
 interface SidebarProps {
@@ -50,12 +50,7 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
         )}
       >
         <div className="flex items-center h-16 border-b border-[var(--sidebar-border)] px-6">
-          <div className="flex items-center gap-2.5 font-bold text-xl tracking-tight text-foreground">
-            <div className="bg-blue-600 p-1.5 rounded-lg text-white">
-              <Cloud className="w-5 h-5" />
-            </div>
-            <span>MyCloudHub</span>
-          </div>
+          <Logo size="sm" />
         </div>
 
         <div className="px-4 py-6 space-y-1 overflow-y-auto h-[calc(100vh-4rem)] custom-scrollbar">

@@ -1,10 +1,9 @@
 import { useMemo, useRef, useState, useEffect, useCallback } from 'react';
-import { DriveCard } from '../components/dashboard/DriveCard';
 import { RecentFileItem } from '../components/dashboard/RecentFileItem';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
 import { Button } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
-import { Upload, Plus, FolderPlus, ArrowUpRight, Inbox, Folder, DownloadCloud, Image as ImageIcon, Video, FileText, Music, FileUp, Copy } from 'lucide-react';
+import { Upload, Plus, FolderPlus, ArrowUpRight, Inbox, Folder, DownloadCloud, Image as ImageIcon, Video, FileText, Music, FileUp, Copy, Cloud, ChevronRight } from 'lucide-react';
 import { Tabs } from '../components/ui/Tabs';
 import { motion } from 'motion/react';
 import { useAuthStore } from '../store/authStore';
@@ -24,7 +23,7 @@ interface RootFolder { id: string; name: string; driveId: string; driveName: str
 export function Dashboard() {
   const [activeTab, setActiveTab] = useState('all');
   const { user } = useAuthStore();
-  const { drives, fetchDrives, disconnectDrive, syncDrive } = useDriveStore();
+  const { drives, fetchDrives } = useDriveStore();
   const { tasks } = useUploadStore();
   const firstName = user?.name?.split(' ')[0] || 'User';
   const navigate = useNavigate();
@@ -105,7 +104,7 @@ export function Dashboard() {
   const totalUsed = drives.reduce((a, d) => a + (d.used_space || 0), 0);
   const totalCapacity = drives.reduce((a, d) => a + (d.total_space || 0), 0);
   const usedPct = totalCapacity > 0 ? Math.min(100, (totalUsed / totalCapacity) * 100) : 0;
-  const R = 52, CIRC = 2 * Math.PI * R;
+  const R = 84, CIRC = 2 * Math.PI * R;
 
   const categories = useMemo(() => {
     const files = recentFiles.filter(f => !isFolder(f.mimeType));
@@ -123,49 +122,63 @@ export function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recentFiles, drives]);
 
+  const breakdown = useMemo(() => {
+    const get = (k: string) => categories.find(c => c.key === k)?.size || 0;
+    const media = get('images') + get('videos'), docs = get('documents');
+    const categorized = categories.filter(c => ['images','videos','documents','audio'].includes(c.key)).reduce((a,c)=>a+c.size,0);
+    return [
+      { label: 'Photos & Videos', size: media, dot: 'bg-blue-600' },
+      { label: 'Documents', size: docs, dot: 'bg-violet-500' },
+      { label: 'Others', size: Math.max(0, categorized - media - docs), dot: 'bg-sky-300' },
+    ];
+  }, [categories]);
+  const maxCatSize = Math.max(1, ...categories.map(c => c.size));
   const completedUploads = tasks.filter(t => t.status === 'completed');
 
   return (
     <div className="space-y-7 max-w-7xl mx-auto pb-4">
       <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFilesSelected} />
 
-      {/* Hero — mockup layout */}
+      {/* Hero — Design 1: large ring top center */}
       <section className="relative">
         <div className="absolute -top-10 right-0 w-72 h-72 bg-gradient-to-br from-blue-300/40 to-violet-300/40 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative grid md:grid-cols-[1fr_auto] gap-5 items-center">
+        <div className="relative flex flex-wrap items-end justify-between gap-4 mb-5">
           <div>
-            <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-lg text-muted-foreground font-medium">Welcome back,</motion.p>
-            <motion.h1 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="text-4xl sm:text-5xl font-extrabold tracking-tight text-foreground">{firstName} <span className="text-3xl align-middle">👋</span></motion.h1>
-            <p className="text-muted-foreground mt-2 font-medium">{drives.length > 0 ? 'Your files are safe and synced.' : 'Connect a drive to get started.'}</p>
-            <div className="flex flex-wrap gap-2.5 mt-5">
-              <Button onClick={handleUploadClick} className="gap-2 rounded-full px-5 h-11 shadow-lg shadow-indigo-500/25 bg-gradient-to-r from-blue-600 to-violet-600 hover:opacity-95 text-white border-0"><Upload className="w-4 h-4" /> Upload</Button>
-              <Button variant="secondary" onClick={handleNewFolder} className="gap-2 rounded-full px-4 h-11 bg-card shadow-sm"><FolderPlus className="w-4 h-4 text-blue-600" /> New Folder</Button>
-              <Button variant="outline" onClick={handleConnectDrive} className="gap-2 rounded-full px-4 h-11 bg-card shadow-sm"><Plus className="w-4 h-4" /> Connect Drive</Button>
+            <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-sm text-muted-foreground font-medium">Welcome <span className="align-middle">👋</span></motion.p>
+            <motion.h1 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="text-3xl sm:text-4xl font-extrabold tracking-tight text-foreground">{firstName}</motion.h1>
+            <p className="text-sm text-muted-foreground mt-1 font-medium">{drives.length > 0 ? 'Your files are safe and synced.' : 'Connect a drive to get started.'}</p>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            <Button onClick={handleUploadClick} className="gap-2 rounded-full px-5 h-11 shadow-lg shadow-indigo-500/25 bg-gradient-to-r from-blue-600 to-violet-600 hover:opacity-95 text-white border-0"><Upload className="w-4 h-4" /> Upload</Button>
+            <Button variant="secondary" onClick={handleNewFolder} className="gap-2 rounded-full px-4 h-11 bg-card shadow-sm"><FolderPlus className="w-4 h-4 text-blue-600" /> New Folder</Button>
+            <Button variant="outline" onClick={handleConnectDrive} className="gap-2 rounded-full px-4 h-11 bg-card shadow-sm"><Plus className="w-4 h-4" /> Connect Drive</Button>
+          </div>
+        </div>
+
+        <div className="relative bg-card/90 backdrop-blur rounded-[2rem] border border-border/60 shadow-xl shadow-indigo-100 dark:shadow-none px-5 pt-7 pb-5">
+          <div className="relative w-[220px] h-[220px] mx-auto">
+            <svg viewBox="0 0 200 200" className="w-full h-full -rotate-90">
+              <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#2563eb" /><stop offset="100%" stopColor="#7c3aed" /></linearGradient></defs>
+              <circle cx="100" cy="100" r={R} fill="none" strokeWidth="14" className="stroke-muted" />
+              <motion.circle cx="100" cy="100" r={R} fill="none" stroke="url(#ringGrad)" strokeWidth="14" strokeLinecap="round"
+                strokeDasharray={CIRC} initial={{ strokeDashoffset: CIRC }} animate={{ strokeDashoffset: CIRC - (CIRC * Math.max(usedPct, totalUsed > 0 ? 1.5 : 0)) / 100 }} transition={{ duration: 1, ease: 'easeOut' }} />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+              <Cloud className="w-6 h-6 text-blue-500 mb-1" />
+              <span className="text-4xl font-extrabold text-foreground leading-none">{usedPct < 1 && usedPct > 0 ? usedPct.toFixed(2) : usedPct.toFixed(0)}%</span>
+              <span className="text-xs text-muted-foreground font-semibold mt-2">{formatSize(totalUsed)} of {formatSize(totalCapacity)}</span>
+              <span className="text-[11px] text-blue-600 font-bold mt-1">{formatSize(Math.max(0, totalCapacity - totalUsed))} free · {drives.length} drive{drives.length === 1 ? '' : 's'}</span>
             </div>
           </div>
-
-          <div className="bg-card/90 backdrop-blur rounded-[1.75rem] border border-border/60 shadow-xl shadow-indigo-100 dark:shadow-none p-5 w-full md:w-[340px]">
-            <div className="flex items-center gap-4">
-              <div className="relative w-[124px] h-[124px] shrink-0">
-                <svg viewBox="0 0 124 124" className="w-full h-full -rotate-90">
-                  <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#2563eb" /><stop offset="100%" stopColor="#7c3aed" /></linearGradient></defs>
-                  <circle cx="62" cy="62" r={R} fill="none" strokeWidth="11" className="stroke-muted" />
-                  <motion.circle cx="62" cy="62" r={R} fill="none" stroke="url(#ringGrad)" strokeWidth="11" strokeLinecap="round"
-                    strokeDasharray={CIRC} initial={{ strokeDashoffset: CIRC }} animate={{ strokeDashoffset: CIRC - (CIRC * Math.max(usedPct, totalUsed > 0 ? 1.5 : 0)) / 100 }} transition={{ duration: 1, ease: 'easeOut' }} />
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-xl font-extrabold text-foreground leading-none">{formatSize(totalUsed)}</span>
-                  <span className="text-[11px] text-muted-foreground font-medium mt-1">used</span>
-                </div>
+          <div className="mt-5 pt-4 border-t border-border/50 flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
+            {breakdown.map(b => (
+              <div key={b.label} className="flex items-center gap-2 text-xs">
+                <span className={`w-2 h-2 rounded-full ${b.dot}`} />
+                <span className="font-extrabold text-foreground">{formatSize(b.size)}</span>
+                <span className="text-muted-foreground font-medium">{b.label}</span>
               </div>
-              <div className="min-w-0">
-                <p className="text-sm text-muted-foreground font-medium">of <span className="text-foreground font-bold">{formatSize(totalCapacity)}</span></p>
-                <p className="text-sm text-muted-foreground font-medium">Total storage</p>
-                <span className="inline-block mt-3 text-xs font-bold text-indigo-600 bg-indigo-50 dark:bg-indigo-500/10 rounded-full px-3 py-1.5">{drives.length} drive{drives.length === 1 ? '' : 's'} connected</span>
-              </div>
-            </div>
-            <div className="mt-4 h-1.5 rounded-full bg-muted overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-violet-600 transition-all duration-700" style={{ width: `${Math.max(usedPct, totalUsed > 0 ? 1.5 : 0)}%` }} /></div>
-            <div className="flex justify-between mt-2 text-xs font-semibold"><span className="text-muted-foreground">{usedPct.toFixed(usedPct < 1 && usedPct > 0 ? 2 : 0)}% used</span><span className="text-blue-600">{formatSize(Math.max(0, totalCapacity - totalUsed))} free</span></div>
+            ))}
+            <button onClick={() => navigate('/analytics')} className="text-xs font-bold text-blue-600 flex items-center gap-0.5 ml-auto">Manage <ChevronRight className="w-3.5 h-3.5" /></button>
           </div>
         </div>
       </section>
@@ -176,16 +189,24 @@ export function Dashboard() {
           <h2 className="text-xl font-extrabold tracking-tight text-foreground">Smart Categories</h2>
           <button onClick={() => navigate('/files')} className="text-sm font-semibold text-blue-600 flex items-center gap-1">See all <ArrowUpRight className="w-3.5 h-3.5" /></button>
         </div>
-        <div className="grid grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           {categories.map((c, i) => (
-            <motion.button key={c.key} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} onClick={c.onClick} className="relative text-center group">
-              <div className={`relative mx-auto w-full aspect-square max-w-[104px] rounded-[1.6rem] bg-gradient-to-br ${c.grad} shadow-lg shadow-black/10 flex items-center justify-center text-white group-hover:scale-[1.04] group-active:scale-95 transition-transform`}>
-                <c.icon className="w-9 h-9 sm:w-11 sm:h-11" strokeWidth={1.8} />
-                {!!c.badge && <span className="absolute -top-1.5 -right-1.5 bg-orange-500 text-white text-[11px] font-bold rounded-full min-w-6 h-6 px-1 flex items-center justify-center shadow">{c.badge}</span>}
+            <motion.button key={c.key} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} onClick={c.onClick}
+              className="relative text-left bg-card rounded-[1.6rem] border border-border/60 shadow-sm p-4 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all group">
+              <div className="flex items-center gap-3">
+                <div className={`relative w-12 h-12 shrink-0 rounded-2xl bg-gradient-to-br ${c.grad} shadow-md shadow-black/10 flex items-center justify-center text-white group-hover:scale-105 transition-transform`}>
+                  <c.icon className="w-6 h-6" strokeWidth={1.9} />
+                  {!!c.badge && <span className="absolute -top-1.5 -right-1.5 bg-orange-500 text-white text-[11px] font-bold rounded-full min-w-6 h-6 px-1 flex items-center justify-center shadow">{c.badge}</span>}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-extrabold text-foreground leading-tight truncate">{c.label}</p>
+                  <p className="text-[11px] text-muted-foreground font-medium mt-0.5">{c.count.toLocaleString()} files · {formatSize(c.size)}</p>
+                </div>
+                <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
               </div>
-              <p className="mt-2.5 text-sm font-bold text-foreground leading-tight">{c.label}</p>
-              <p className="text-[11px] text-muted-foreground font-medium">{c.count.toLocaleString()} files</p>
-              <p className="text-[11px] text-muted-foreground font-medium">{formatSize(c.size)}</p>
+              <div className="mt-3.5 h-1.5 rounded-full bg-muted overflow-hidden">
+                <div className={`h-full rounded-full bg-gradient-to-r ${c.grad} transition-all duration-700`} style={{ width: `${c.size > 0 ? Math.max(4, (c.size / maxCatSize) * 100) : 0}%` }} />
+              </div>
             </motion.button>
           ))}
         </div>
@@ -198,18 +219,28 @@ export function Dashboard() {
           <h2 className="text-xl font-extrabold tracking-tight text-foreground">Connected Drives</h2>
           <button onClick={() => navigate('/drives')} className="text-sm font-semibold text-blue-600 flex items-center gap-1">Manage <ArrowUpRight className="w-3.5 h-3.5" /></button>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {drives.map(drive => (
-            <DriveCard key={drive.id} id={drive.id} name={drive.provider === 'google' ? 'Google Drive' : 'Cloud Drive'} email={drive.email}
-              usedSpace={drive.used_space} totalSpace={drive.total_space} type={drive.provider} status={drive.status}
-              lastSync={new Date(drive.last_sync)} onSync={syncDrive} onDisconnect={disconnectDrive} onOpen={(id) => navigate(`/drives/${id}`)} />
-          ))}
+        <div className="bg-card rounded-[1.75rem] border border-border/60 shadow-sm divide-y divide-border/50 overflow-hidden">
+          {drives.map(drive => {
+            const pct = drive.total_space > 0 ? Math.min(100, (drive.used_space / drive.total_space) * 100) : 0;
+            return (
+              <button key={drive.id} onClick={() => navigate(`/drives/${drive.id}`)} className="w-full flex items-center gap-3.5 px-4 sm:px-5 py-4 text-left hover:bg-muted/40 active:bg-muted/60 transition-colors">
+                <span className="w-11 h-11 shrink-0 rounded-2xl bg-gradient-to-br from-blue-50 to-violet-50 dark:from-blue-500/10 dark:to-violet-500/10 flex items-center justify-center">
+                  <svg viewBox="0 0 87.3 78" className="w-6 h-6"><path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/><path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0 -1.2 4.5h27.5z" fill="#00ac47"/><path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l3.85-6.65c.8-1.4 1.2-2.95 1.2-4.5h-27.5l13.75 23.8c1.35-.8 2.5-1.9 3.3-3.3z" fill="#ea4335"/><path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/><path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/><path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 13.75 23.8h27.5c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/></svg>
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline gap-2"><span className="text-sm font-extrabold text-foreground">{drive.provider === 'google' ? 'Google Drive' : 'Cloud Drive'}</span><span className="text-[11px] text-muted-foreground truncate">{drive.email}</span></span>
+                  <span className="mt-1.5 block h-1.5 rounded-full bg-muted overflow-hidden"><span className="block h-full rounded-full bg-gradient-to-r from-blue-600 to-violet-600" style={{ width: `${Math.max(pct, drive.used_space > 0 ? 1.5 : 0)}%` }} /></span>
+                  <span className="mt-1 block text-[11px] font-medium text-muted-foreground">{formatSize(drive.used_space)} of {formatSize(drive.total_space)} · <span className="text-emerald-600 font-bold">{formatSize(Math.max(0, drive.total_space - drive.used_space))} free</span></span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+              </button>
+            );
+          })}
           {drives.length < 5 && (
-            <div onClick={handleConnectDrive} className="rounded-[1.75rem] border-2 border-dashed border-border bg-card/50 flex flex-col items-center justify-center p-6 text-center cursor-pointer hover:bg-card transition-all group min-h-[150px]">
-              <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform"><Plus className="w-6 h-6 text-indigo-600" /></div>
-              <h3 className="font-bold text-foreground">Connect Drive</h3>
-              <p className="text-xs text-muted-foreground mt-1">Add Google Drive, OneDrive, or Dropbox</p>
-            </div>
+            <button onClick={handleConnectDrive} className="w-full flex items-center gap-3.5 px-4 sm:px-5 py-4 text-left hover:bg-muted/40 transition-colors">
+              <span className="w-11 h-11 shrink-0 rounded-2xl border-2 border-dashed border-border flex items-center justify-center"><Plus className="w-5 h-5 text-indigo-600" /></span>
+              <span><span className="block text-sm font-extrabold text-foreground">Connect Drive</span><span className="block text-[11px] text-muted-foreground">Add Google Drive, OneDrive, or Dropbox</span></span>
+            </button>
           )}
         </div>
       </section>

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Menu, Search, Moon, Sun, Bell, Cloud } from 'lucide-react';
+import { Menu, Search, Moon, Sun, Bell } from 'lucide-react';
 import { useThemeStore } from '../../store/themeStore';
 import { useAuthStore } from '../../store/authStore';
 import { Input } from '../ui/Input';
@@ -7,6 +7,7 @@ import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Link } from 'react-router-dom';
 import { GlobalSearch } from '../dashboard/GlobalSearch';
+import { Logo } from '../ui/Logo';
 
 interface TopbarProps {
   setSidebarOpen: (isOpen: boolean) => void;
@@ -41,9 +42,8 @@ export function Topbar({ setSidebarOpen }: TopbarProps) {
             <Menu className="w-5 h-5" />
           </Button>
           
-          <Link to="/" className="flex md:hidden items-center gap-2 font-extrabold text-lg tracking-tight">
-            <span className="bg-gradient-to-br from-blue-600 to-violet-600 text-white p-1.5 rounded-xl shadow-md shadow-indigo-500/30"><Cloud className="w-5 h-5" /></span>
-            My<span className="text-blue-600 -ml-2">CloudHub</span>
+          <Link to="/" className="flex md:hidden items-center" aria-label="MyCloudHub home">
+            <Logo size="sm" />
           </Link>
           <div className="hidden md:block max-w-md w-full" onClick={() => setSearchOpen(true)}>
             <div className="relative cursor-pointer group">

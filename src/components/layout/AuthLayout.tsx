@@ -1,5 +1,5 @@
 import { Outlet } from 'react-router-dom';
-import { Cloud } from 'lucide-react';
+import { Logo } from '../ui/Logo';
 import { motion } from 'motion/react';
 
 export function AuthLayout() {
@@ -17,12 +17,8 @@ export function AuthLayout() {
         transition={{ duration: 0.5 }}
         className="sm:mx-auto sm:w-full sm:max-w-md mb-8 flex flex-col items-center"
       >
-        <div className="bg-blue-600 p-2.5 rounded-2xl text-white mb-4 shadow-lg">
-          <Cloud className="w-8 h-8" />
-        </div>
-        <h2 className="text-center text-3xl font-bold tracking-tight text-foreground">
-          MyCloudHub
-        </h2>
+        <h2 className="sr-only">MyCloudHub</h2>
+        <Logo size="lg" tagline />
       </motion.div>
 
       <motion.div 
