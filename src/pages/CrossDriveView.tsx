@@ -1,14 +1,15 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDriveStore } from '../store/driveStore';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Folder, File as FileIcon, ImageIcon, Video, Music, Archive, FileText, ArrowUpDown, MoreVertical, HardDrive, Trash2, Clock, Star, Users } from 'lucide-react';
+import { Folder, File as FileIcon, ImageIcon, Video, Music, Archive, FileText, ArrowUpDown, MoreVertical, HardDrive, Trash2, Clock, Star, Users, LayoutGrid, List as ListIcon } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Avatar } from '../components/ui/Avatar';
-import { formatSize, formatDate, getFileIcon, isFolder } from '../lib/fileUtils';
+import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl } from '../lib/fileUtils';
 import { FileActionModal } from '../components/dashboard/FileActionModal';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
 import { BackButton } from '../components/ui/BackButton';
+import { FileListItem } from '../components/dashboard/FileListItem';
 import { AnimatePresence, motion } from 'motion/react';
 import { X as CloseIcon } from 'lucide-react';
 
@@ -26,6 +27,12 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
   const [selectedActionFile, setSelectedActionFile] = useState<any | null>(null);
   const [previewFile, setPreviewFile] = useState<PreviewableFile | null>(null);
   const parentRef = useRef<HTMLDivElement>(null);
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [sortBy, setSortBy] = useState<'name' | 'date' | 'size'>('date');
+  const sortedFiles = useMemo(() => [...files].sort((a, b) =>
+    sortBy === 'name' ? String(a.name).localeCompare(String(b.name))
+    : sortBy === 'size' ? (parseInt(b.size || '0', 10) - parseInt(a.size || '0', 10))
+    : (new Date(b.modifiedTime || 0).getTime() - new Date(a.modifiedTime || 0).getTime())), [files, sortBy]);
 
   const fetchFiles = useCallback(async () => {
     setLoading(true);
@@ -74,9 +81,9 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
   };
 
   const rowVirtualizer = useVirtualizer({
-    count: files.length,
+    count: sortedFiles.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 64,
+    estimateSize: () => 88,
     overscan: 5,
   });
 
@@ -89,16 +96,18 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
       </div>
 
       {/* Main Content Area */}
-      <div ref={parentRef} className="flex-1 overflow-auto rounded-xl border border-border/50 bg-card/50 flex flex-col">
-        {/* List Header */}
-        <div className="sticky top-0 z-10 grid grid-cols-12 gap-4 p-4 border-b border-border bg-card/80 backdrop-blur text-sm font-medium text-muted-foreground">
-          <div className="col-span-6 md:col-span-5">Name</div>
-          <div className="col-span-3 md:col-span-2 hidden md:block">Location</div>
-          <div className="col-span-3 md:col-span-2 hidden md:block">Last Modified</div>
-          <div className="col-span-2 md:col-span-1 hidden md:block">Size</div>
-          <div className="col-span-6 md:col-span-2 text-right pr-2">Actions</div>
+      <div className="flex items-center gap-2 mb-3">
+        {([['name','Name'],['date','Date'],['size','Size']] as const).map(([k,label]) => (
+          <button key={k} onClick={() => setSortBy(k)}
+            className={`shrink-0 px-3.5 h-9 rounded-full text-xs font-bold transition-all active:scale-95 ${sortBy === k ? 'bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-md shadow-indigo-500/30' : 'glass text-muted-foreground'}`}>{label}</button>
+        ))}
+        <span className="text-[11px] text-muted-foreground font-medium">{sortedFiles.length} items</span>
+        <div className="ml-auto flex glass rounded-full p-1">
+          <button aria-label="List view" onClick={() => setViewMode('list')} className={`w-8 h-8 rounded-full flex items-center justify-center ${viewMode === 'list' ? 'bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow' : 'text-muted-foreground'}`}><ListIcon className="w-4 h-4" /></button>
+          <button aria-label="Grid view" onClick={() => setViewMode('grid')} className={`w-8 h-8 rounded-full flex items-center justify-center ${viewMode === 'grid' ? 'bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow' : 'text-muted-foreground'}`}><LayoutGrid className="w-4 h-4" /></button>
         </div>
-        
+      </div>
+      <div ref={parentRef} className="flex-1 overflow-auto overflow-x-hidden flex flex-col">
         <div className="flex-1 relative">
           {loading ? (
             <div className="flex flex-col items-center justify-center absolute inset-0 text-muted-foreground gap-4">
@@ -119,61 +128,35 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
               <p className="font-medium text-foreground">No files found</p>
             </div>
           ) : (
+            viewMode === 'grid' ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 pb-4">
+                {sortedFiles.map((file: any) => (
+                  <div key={`${file.driveId}-${file.id}`} onClick={() => handleFileClick(file)} className="glass rounded-[1.4rem] overflow-hidden cursor-pointer active:scale-[0.98] transition-transform">
+                    <div className="aspect-[4/3] bg-muted/30 flex items-center justify-center overflow-hidden">
+                      {(file.mimeType?.includes('image') || file.mimeType?.includes('video')) ? (
+                        <img src={driveThumbUrl(file.driveId, file.id, 400) || file.thumbnailLink} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e:any)=>{e.currentTarget.style.display='none';}} className="w-full h-full object-cover" />
+                      ) : getFileIcon(file.mimeType)}
+                    </div>
+                    <div className="p-3">
+                      <p className="text-[13px] font-bold leading-snug break-all line-clamp-2" title={file.name}>{file.name}</p>
+                      <p className="text-[11px] text-muted-foreground mt-1">{formatSize(file.size)} · {formatDate(file.modifiedTime)}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
             <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, width: '100%', position: 'relative' }}>
               {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-                const file = files[virtualRow.index];
+                const file = sortedFiles[virtualRow.index];
                 return (
-                  <div
-                    key={file.id}
-                    className="absolute top-0 left-0 w-full px-2"
-                    style={{
-                      height: `${virtualRow.size}px`,
-                      transform: `translateY(${virtualRow.start}px)`,
-                    }}
-                  >
-                    <div 
-                      className="group flex items-center grid grid-cols-12 gap-4 px-2 py-3 hover:bg-muted/50 rounded-lg transition-colors cursor-pointer h-[56px] border border-transparent hover:border-border/50"
-                      onClick={() => handleFileClick(file)}
-                    >
-                      <div className="col-span-6 md:col-span-5 flex items-center gap-3 overflow-hidden">
-                        {file.thumbnailLink ? (
-                          <img src={file.thumbnailLink} alt="" className="w-8 h-8 rounded object-cover flex-shrink-0" />
-                        ) : (
-                          <div className="w-8 h-8 rounded bg-muted flex items-center justify-center flex-shrink-0">
-                            {getFileIcon(file.mimeType)}
-                          </div>
-                        )}
-                        <span className="font-medium truncate text-sm">{file.name}</span>
-                      </div>
-                      <div className="col-span-3 md:col-span-2 hidden md:flex items-center gap-1 overflow-hidden">
-                        <HardDrive className="w-3 h-3 text-muted-foreground shrink-0" />
-                        <span className="text-xs text-muted-foreground truncate">{file.driveName || 'Unknown'}</span>
-                      </div>
-                      <div className="col-span-3 md:col-span-2 hidden md:flex items-center text-xs text-muted-foreground">
-                        {formatDate(file.modifiedTime)}
-                      </div>
-                      <div className="col-span-2 md:col-span-1 hidden md:flex items-center text-xs text-muted-foreground">
-                        {formatSize(file.size)}
-                      </div>
-                      <div className="col-span-6 md:col-span-2 flex items-center justify-end gap-2 pr-2">
-                        {file.owners && file.owners[0] && (
-                          <Avatar 
-                            src={file.owners[0].photoLink} 
-                            fallback={file.owners[0].displayName?.charAt(0) || '?'} 
-                            className="w-6 h-6 hidden lg:block"
-                            title={file.owners[0].displayName}
-                          />
-                        )}
-                        <Button variant="ghost" size="icon" className="w-8 h-8 opacity-0 group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); setSelectedActionFile(file); }}>
-                          <MoreVertical className="w-4 h-4" />
-                        </Button>
-                      </div>
-                    </div>
+                  <div key={`${file.driveId}-${file.id}`} className="absolute top-0 left-0 w-full px-1 py-1"
+                    style={{ height: `${virtualRow.size}px`, transform: `translateY(${virtualRow.start}px)` }}>
+                    <FileListItem file={file} onClick={() => handleFileClick(file)} onActions={() => setSelectedActionFile(file)} />
                   </div>
                 );
               })}
             </div>
-          )}
+            ))}
         </div>
       </div>
 
@@ -186,7 +169,7 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
         onDelete={async () => {}} // Disabled for cross-drive view for simplicity
       />
 
-      <FilePreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
+      <FilePreviewModal file={previewFile} files={sortedFiles.filter((f:any) => f.mimeType?.includes('image') || f.mimeType?.includes('video'))} onClose={() => setPreviewFile(null)} />
     </div>
   );
 }

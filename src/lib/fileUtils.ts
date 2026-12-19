@@ -66,3 +66,10 @@ export const getRecentFileType = (mimeType?: string): 'folder' | 'document' | 'i
   if (mimeType.includes('pdf') || mimeType.includes('document') || mimeType.includes('word') || mimeType.includes('text') || mimeType.includes('spreadsheet') || mimeType.includes('presentation')) return 'document';
   return 'other';
 };
+
+// Google converts HEIC/HEIF/TIFF to JPEG in its thumbnail service; raw
+// stream bytes of those formats cannot be decoded by browsers.
+export const needsThumbPreview = (mimeType?: string, name?: string) =>
+  /heic|heif|tiff/i.test(mimeType || '') || /\.(heic|heif|tif|tiff)$/i.test(name || '');
+export const driveThumbUrl = (driveId?: string, fileId?: string, size = 400) =>
+  driveId && fileId ? `/api/drives/${driveId}/files/${fileId}/thumbnail?size=${size}` : undefined;

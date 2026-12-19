@@ -1,0 +1,34 @@
+import { MoreVertical, Folder } from 'lucide-react';
+import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl } from '../../lib/fileUtils';
+
+export function FileListItem({ file, driveId, onClick, onActions }: {
+  file: any; driveId?: string; onClick: () => void; onActions: () => void;
+}) {
+  const thumb = driveThumbUrl(driveId || file.driveId, file.id, 300) || file.thumbnailLink;
+  const showThumb = thumb && (file.mimeType?.includes('image') || file.mimeType?.includes('video'));
+  return (
+    <div onClick={onClick} className="glass rounded-[1.4rem] px-3 py-2.5 flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-transform h-full">
+      {showThumb ? (
+        <img src={thumb} alt="" loading="lazy" referrerPolicy="no-referrer"
+          onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
+          className="w-14 h-14 rounded-2xl object-cover shrink-0 border border-white/50 dark:border-white/10" />
+      ) : (
+        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500/15 to-violet-500/15 flex items-center justify-center shrink-0">
+          {isFolder(file.mimeType) ? <Folder className="w-6 h-6 text-blue-500 fill-blue-500/20" /> : getFileIcon(file.mimeType)}
+        </div>
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-bold text-foreground leading-snug break-all line-clamp-2" title={file.name}>{file.name}</p>
+        <p className="text-[11px] text-muted-foreground font-medium mt-0.5 truncate">
+          {isFolder(file.mimeType) ? 'Folder' : formatSize(file.size)}
+          {file.modifiedTime ? ` · ${formatDate(file.modifiedTime)}` : ''}
+          {file.driveName ? ` · ${file.driveName}` : ''}
+        </p>
+      </div>
+      <button aria-label="File actions" onClick={(e) => { e.stopPropagation(); onActions(); }}
+        className="w-9 h-9 shrink-0 rounded-full bg-white/50 dark:bg-white/10 border border-white/60 dark:border-white/15 flex items-center justify-center text-foreground active:scale-90 transition-transform">
+        <MoreVertical className="w-4.5 h-4.5" />
+      </button>
+    </div>
+  );
+}

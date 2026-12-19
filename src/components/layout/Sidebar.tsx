@@ -123,15 +123,7 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
               )}
             </NavLink>
           ))}
-          
-          <div className="mt-8 p-4 rounded-xl bg-muted/50 border border-border">
-            <h4 className="text-sm font-semibold text-foreground mb-1">Upgrade to Pro</h4>
-            <p className="text-xs text-muted-foreground mb-3">Get unlimited drives and priority support.</p>
-            <button className="w-full py-2 bg-foreground text-background text-xs font-medium rounded-lg hover:opacity-90 transition-opacity">
-              Upgrade Now
-            </button>
-          </div>
-        </div>
+                  </div>
       </aside>
     </>
   );

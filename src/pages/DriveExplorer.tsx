@@ -46,8 +46,9 @@ interface Breadcrumb {
 }
 
 import { FileActionModal } from '../components/dashboard/FileActionModal';
-import { formatSize, formatDate, getFileIcon, isFolder } from '../lib/fileUtils';
+import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl } from '../lib/fileUtils';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
+import { FileListItem } from '../components/dashboard/FileListItem';
 import { AnimatePresence, motion } from 'motion/react';
 import { X as CloseIcon } from 'lucide-react';
 
@@ -206,7 +207,7 @@ export function DriveExplorer() {
   const rowVirtualizer = useVirtualizer({
     count: files.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => viewMode === 'list' ? 64 : 200,
+    estimateSize: () => viewMode === 'list' ? 88 : 200,
     overscan: 5,
   });
 
@@ -387,24 +388,18 @@ export function DriveExplorer() {
         </div>
       </div>
 
-      {/* Sorting Header (List View Only) */}
-      {viewMode === 'list' && !loading && files.length > 0 && (
-        <div className="grid grid-cols-12 gap-4 px-4 py-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider border-b border-border mb-2">
-          <div className="col-span-6 md:col-span-5 flex items-center gap-1 cursor-pointer hover:text-foreground" onClick={() => handleSortChange('name')}>
-            Name {sortBy === 'name' && <ArrowUpDown className="w-3 h-3" />}
-          </div>
-          <div className="col-span-3 md:col-span-3 hidden md:flex items-center gap-1 cursor-pointer hover:text-foreground" onClick={() => handleSortChange('date')}>
-            Last Modified {sortBy === 'date' && <ArrowUpDown className="w-3 h-3" />}
-          </div>
-          <div className="col-span-3 md:col-span-2 hidden md:flex items-center gap-1 cursor-pointer hover:text-foreground" onClick={() => handleSortChange('size')}>
-            Size {sortBy === 'size' && <ArrowUpDown className="w-3 h-3" />}
-          </div>
-          <div className="col-span-3 md:col-span-2 flex items-center justify-end">Actions</div>
-        </div>
-      )}
+      <div className="flex items-center gap-2 mb-3 overflow-x-auto pb-1">
+        {([['name','Name'],['date','Date'],['size','Size']] as const).map(([k,label]) => (
+          <button key={k} onClick={() => handleSortChange(k)}
+            className={`shrink-0 flex items-center gap-1 px-3.5 h-9 rounded-full text-xs font-bold transition-all active:scale-95 ${sortBy === k ? 'bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-md shadow-indigo-500/30' : 'glass text-muted-foreground'}`}>
+            {label} {sortBy === k && <ArrowUpDown className="w-3 h-3" />}
+          </button>
+        ))}
+        <span className="text-[11px] text-muted-foreground font-medium ml-1 shrink-0">{files.length} items</span>
+      </div>
 
       {/* Main Content Area */}
-      <div ref={parentRef} className="flex-1 overflow-auto rounded-xl border border-border/50 bg-card/50">
+      <div ref={parentRef} className="flex-1 overflow-auto overflow-x-hidden">
         {loading ? (
           <div className="flex flex-col items-center justify-center h-full p-8 text-muted-foreground gap-4">
             <div className="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
@@ -446,40 +441,7 @@ export function DriveExplorer() {
                       transform: `translateY(${virtualRow.start}px)`,
                     }}
                   >
-                    <div 
-                      className="group flex items-center grid grid-cols-12 gap-4 px-2 py-3 hover:bg-muted/50 rounded-lg transition-colors cursor-pointer h-[56px] border border-transparent hover:border-border/50"
-                      onClick={() => handleFileClick(file)}
-                    >
-                      <div className="col-span-8 md:col-span-5 flex items-center gap-3 overflow-hidden">
-                        {file.thumbnailLink ? (
-                          <img src={file.thumbnailLink} alt="" className="w-8 h-8 rounded object-cover flex-shrink-0" />
-                        ) : (
-                          <div className="w-8 h-8 rounded bg-muted flex items-center justify-center flex-shrink-0">
-                            {getFileIcon(file.mimeType)}
-                          </div>
-                        )}
-                        <span className="font-medium truncate text-sm">{file.name}</span>
-                      </div>
-                      <div className="col-span-3 hidden md:flex items-center text-xs text-muted-foreground">
-                        {formatDate(file.modifiedTime)}
-                      </div>
-                      <div className="col-span-2 hidden md:flex items-center text-xs text-muted-foreground">
-                        {formatSize(file.size)}
-                      </div>
-                      <div className="col-span-4 md:col-span-2 flex items-center justify-end gap-2">
-                        {file.owners && file.owners[0] && (
-                          <Avatar 
-                            src={file.owners[0].photoLink} 
-                            fallback={file.owners[0].displayName?.charAt(0) || '?'} 
-                            className="w-6 h-6 hidden lg:block"
-                            title={file.owners[0].displayName}
-                          />
-                        )}
-                        <Button variant="ghost" size="icon" className="w-8 h-8 opacity-0 group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); setSelectedActionFile(file); }}>
-                          <MoreVertical className="w-4 h-4" />
-                        </Button>
-                      </div>
-                    </div>
+                    <FileListItem file={file} driveId={driveId} onClick={() => handleFileClick(file)} onActions={() => setSelectedActionFile(file)} />
                   </div>
                 );
               })
@@ -487,12 +449,12 @@ export function DriveExplorer() {
               files.map(file => (
                 <div 
                   key={file.id}
-                  className="group flex flex-col bg-card border border-border/50 hover:border-border rounded-xl overflow-hidden cursor-pointer hover:shadow-md transition-all duration-200"
+                  className="group flex flex-col glass rounded-[1.4rem] overflow-hidden cursor-pointer active:scale-[0.98] transition-all duration-200"
                   onClick={() => handleFileClick(file)}
                 >
                   <div className="relative aspect-[4/3] bg-muted/30 flex items-center justify-center overflow-hidden border-b border-border/30">
                     {file.thumbnailLink ? (
-                      <img src={file.thumbnailLink} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                      <img src={driveThumbUrl(driveId, file.id, 400) || file.thumbnailLink} referrerPolicy="no-referrer" loading="lazy" onError={(e:any)=>{e.currentTarget.style.display='none';}} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                     ) : (
                       <div className="transform group-hover:scale-110 transition-transform duration-300">
                         {getFileIcon(file.mimeType)}
@@ -506,7 +468,7 @@ export function DriveExplorer() {
                   </div>
                   <div className="p-3">
                     <div className="flex items-start justify-between gap-2 mb-1">
-                      <p className="font-medium text-sm truncate text-foreground flex-1" title={file.name}>{file.name}</p>
+                      <p className="font-bold text-[13px] leading-snug break-all line-clamp-2 text-foreground flex-1" title={file.name}>{file.name}</p>
                       <Button variant="ghost" size="icon" className="w-6 h-6 shrink-0 -mt-1 -mr-1" onClick={(e) => { e.stopPropagation(); setSelectedActionFile(file); }}>
                         <MoreVertical className="w-3 h-3" />
                       </Button>
@@ -537,7 +499,7 @@ export function DriveExplorer() {
         onDelete={handleDelete}
       />
 
-      <FilePreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
+      <FilePreviewModal file={previewFile} files={files.filter(f => f.mimeType.includes('image') || f.mimeType.includes('video')).map(f => ({ ...f, driveId }))} onClose={() => setPreviewFile(null)} />
     </div>
   );
 }

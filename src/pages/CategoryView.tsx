@@ -5,7 +5,7 @@ import { BackButton } from '../components/ui/BackButton';
 import { Button } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
-import { formatSize, formatDate, getFileIcon, isFolder } from '../lib/fileUtils';
+import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl } from '../lib/fileUtils';
 import { fetchAllDriveFiles, filterByCategory, findDuplicateGroups, trashFile, SmartFile, SmartCategoryKey } from '../lib/smartFiles';
 
 const META: Record<SmartCategoryKey, { label: string; icon: any; grad: string }> = {
@@ -82,7 +82,7 @@ export function CategoryView() {
       onClick={() => handleFileClick(file)}
     >
       {file.thumbnailLink ? (
-        <img src={file.thumbnailLink} alt="" loading="lazy" className="w-14 h-14 rounded-2xl object-cover shrink-0" />
+        <img src={driveThumbUrl(file.driveId, file.id, 300) || file.thumbnailLink} referrerPolicy="no-referrer" loading="lazy" onError={(e:any)=>{e.currentTarget.style.display='none';}} alt="" className="w-14 h-14 rounded-2xl object-cover shrink-0" />
       ) : (
         <div className="w-14 h-14 rounded-2xl bg-muted flex items-center justify-center shrink-0">{getFileIcon(file.mimeType)}</div>
       )}
@@ -170,7 +170,7 @@ export function CategoryView() {
         </div>
       )}
 
-      <FilePreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
+      <FilePreviewModal file={previewFile} files={files.filter((f:any) => f.mimeType?.includes('image') || f.mimeType?.includes('video'))} onClose={() => setPreviewFile(null)} />
     </div>
   );
 }

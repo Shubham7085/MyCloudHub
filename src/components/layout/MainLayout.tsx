@@ -38,7 +38,10 @@ export function MainLayout() {
   };
 
   return (
-    <div className="flex h-screen overflow-hidden bg-gray-50/50 dark:bg-black">
+    <div className="relative flex h-screen overflow-hidden bg-[#eef1ff] dark:bg-black">
+      <div aria-hidden className="pointer-events-none absolute -top-32 -left-24 w-96 h-96 rounded-full bg-blue-400/30 dark:bg-blue-600/20 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute top-1/3 -right-32 w-[26rem] h-[26rem] rounded-full bg-violet-400/30 dark:bg-violet-600/20 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -bottom-40 left-1/3 w-96 h-96 rounded-full bg-pink-300/25 dark:bg-fuchsia-600/10 blur-3xl" />
       <Sidebar isOpen={sidebarOpen} setIsOpen={setSidebarOpen} />
       
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden relative">
@@ -51,7 +54,7 @@ export function MainLayout() {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.2 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 30 }}
             >
               <Outlet />
             </motion.div>
@@ -60,7 +63,7 @@ export function MainLayout() {
         
         {/* Mobile bottom navigation — mockup layout, center + uploads */}
         <input ref={fabFileInputRef} type="file" multiple className="hidden" onChange={handleFabFilesSelected} />
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-card/95 backdrop-blur-xl border-t border-border/70 pb-[env(safe-area-inset-bottom)]">
+        <nav className="md:hidden fixed bottom-3 inset-x-3 z-30 glass-strong rounded-[2rem] pb-[env(safe-area-inset-bottom)]">
           <div className="grid grid-cols-5 items-end px-2 pt-2 pb-1.5">
             {[
               { icon: Home, label: 'Home', path: '/' },
@@ -72,7 +75,7 @@ export function MainLayout() {
             ))}
             <div className="flex flex-col items-center">
               <button onClick={handleFabClick} aria-label={drives.length === 0 ? 'Connect a drive' : 'Upload files'}
-                className="-mt-8 h-14 w-14 rounded-full bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow-xl shadow-indigo-500/40 flex items-center justify-center active:scale-95 transition-transform border-4 border-background">
+                className="-mt-9 h-14 w-14 rounded-full bg-gradient-to-br from-blue-500 via-indigo-600 to-violet-600 text-white shadow-xl shadow-indigo-500/50 ring-1 ring-white/50 flex items-center justify-center active:scale-90 transition-transform border-4 border-white/70 dark:border-white/20">
                 <Plus className="w-7 h-7" />
               </button>
               <span className="text-[11px] font-semibold text-muted-foreground mt-0.5">Upload</span>

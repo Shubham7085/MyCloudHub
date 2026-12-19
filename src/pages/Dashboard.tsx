@@ -10,7 +10,7 @@ import { useAuthStore } from '../store/authStore';
 import { useDriveStore } from '../store/driveStore';
 import { useUploadStore } from '../store/uploadStore';
 import { useNavigate } from 'react-router-dom';
-import { getStorageCategory, getRecentFileType, isFolder, formatSize, StorageCategory } from '../lib/fileUtils';
+import { getStorageCategory, getRecentFileType, isFolder, formatSize, StorageCategory, driveThumbUrl } from '../lib/fileUtils';
 import { filterByCategory, findDuplicateGroups, SmartCategoryKey } from '../lib/smartFiles';
 
 interface DriveFile {
@@ -142,45 +142,30 @@ export function Dashboard() {
       {/* Hero — Design 1: large ring top center */}
       <section className="relative">
         <div className="absolute -top-10 right-0 w-72 h-72 bg-gradient-to-br from-blue-300/40 to-violet-300/40 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative flex flex-wrap items-end justify-between gap-4 mb-5">
-          <div>
+        <div className="relative flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
             <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-sm text-muted-foreground font-medium">Welcome <span className="align-middle">👋</span></motion.p>
             <motion.h1 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="text-3xl sm:text-4xl font-extrabold tracking-tight text-foreground">{firstName}</motion.h1>
             <p className="text-sm text-muted-foreground mt-1 font-medium">{drives.length > 0 ? 'Your files are safe and synced.' : 'Connect a drive to get started.'}</p>
           </div>
-          <div className="flex flex-wrap gap-2.5">
+          <button onClick={() => navigate('/analytics')} className="flex items-center gap-3 glass-strong rounded-[1.7rem] px-3.5 py-2.5 text-left shrink-0 active:scale-[0.98] transition-transform" aria-label="Storage details">
+            <span className="relative w-14 h-14 shrink-0">
+              <svg viewBox="0 0 200 200" className="w-full h-full -rotate-90"><defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#2563eb" /><stop offset="100%" stopColor="#7c3aed" /></linearGradient></defs><circle cx="100" cy="100" r={R} fill="none" strokeWidth="22" className="stroke-muted" /><circle cx="100" cy="100" r={R} fill="none" stroke="url(#ringGrad)" strokeWidth="22" strokeLinecap="round" strokeDasharray={CIRC} strokeDashoffset={CIRC - (CIRC * Math.max(usedPct, totalUsed > 0 ? 2 : 0)) / 100} /></svg>
+              <span className="absolute inset-0 flex items-center justify-center text-[10px] font-extrabold text-foreground">{usedPct < 1 && usedPct > 0 ? usedPct.toFixed(2) : usedPct.toFixed(0)}%</span>
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-extrabold text-foreground leading-tight">{formatSize(totalUsed)} <span className="text-muted-foreground font-semibold">of {formatSize(totalCapacity)}</span></span>
+              <span className="block text-[11px] text-blue-600 font-bold mt-0.5">{formatSize(Math.max(0, totalCapacity - totalUsed))} free · {drives.length} drives</span>
+              <span className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5">{breakdown.map(b => <span key={b.label} className="flex items-center gap-1 text-[10px] text-muted-foreground font-medium"><span className={`w-1.5 h-1.5 rounded-full ${b.dot}`} />{formatSize(b.size)} {b.label}</span>)}</span>
+            </span>
+          </button>
+          <div className="flex flex-wrap gap-2.5 w-full">
             <Button onClick={handleUploadClick} className="gap-2 rounded-full px-5 h-11 shadow-lg shadow-indigo-500/25 bg-gradient-to-r from-blue-600 to-violet-600 hover:opacity-95 text-white border-0"><Upload className="w-4 h-4" /> Upload</Button>
             <Button variant="secondary" onClick={handleNewFolder} className="gap-2 rounded-full px-4 h-11 bg-card shadow-sm"><FolderPlus className="w-4 h-4 text-blue-600" /> New Folder</Button>
             <Button variant="outline" onClick={handleConnectDrive} className="gap-2 rounded-full px-4 h-11 bg-card shadow-sm"><Plus className="w-4 h-4" /> Connect Drive</Button>
           </div>
         </div>
 
-        <div className="relative bg-card/90 backdrop-blur rounded-[2rem] border border-border/60 shadow-xl shadow-indigo-100 dark:shadow-none px-5 pt-7 pb-5">
-          <div className="relative w-[220px] h-[220px] mx-auto">
-            <svg viewBox="0 0 200 200" className="w-full h-full -rotate-90">
-              <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#2563eb" /><stop offset="100%" stopColor="#7c3aed" /></linearGradient></defs>
-              <circle cx="100" cy="100" r={R} fill="none" strokeWidth="14" className="stroke-muted" />
-              <motion.circle cx="100" cy="100" r={R} fill="none" stroke="url(#ringGrad)" strokeWidth="14" strokeLinecap="round"
-                strokeDasharray={CIRC} initial={{ strokeDashoffset: CIRC }} animate={{ strokeDashoffset: CIRC - (CIRC * Math.max(usedPct, totalUsed > 0 ? 1.5 : 0)) / 100 }} transition={{ duration: 1, ease: 'easeOut' }} />
-            </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <Cloud className="w-6 h-6 text-blue-500 mb-1" />
-              <span className="text-4xl font-extrabold text-foreground leading-none">{usedPct < 1 && usedPct > 0 ? usedPct.toFixed(2) : usedPct.toFixed(0)}%</span>
-              <span className="text-xs text-muted-foreground font-semibold mt-2">{formatSize(totalUsed)} of {formatSize(totalCapacity)}</span>
-              <span className="text-[11px] text-blue-600 font-bold mt-1">{formatSize(Math.max(0, totalCapacity - totalUsed))} free · {drives.length} drive{drives.length === 1 ? '' : 's'}</span>
-            </div>
-          </div>
-          <div className="mt-5 pt-4 border-t border-border/50 flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
-            {breakdown.map(b => (
-              <div key={b.label} className="flex items-center gap-2 text-xs">
-                <span className={`w-2 h-2 rounded-full ${b.dot}`} />
-                <span className="font-extrabold text-foreground">{formatSize(b.size)}</span>
-                <span className="text-muted-foreground font-medium">{b.label}</span>
-              </div>
-            ))}
-            <button onClick={() => navigate('/analytics')} className="text-xs font-bold text-blue-600 flex items-center gap-0.5 ml-auto">Manage <ChevronRight className="w-3.5 h-3.5" /></button>
-          </div>
-        </div>
       </section>
 
       {/* Smart Categories */}
@@ -191,8 +176,8 @@ export function Dashboard() {
         </div>
         <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           {categories.map((c, i) => (
-            <motion.button key={c.key} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} onClick={c.onClick}
-              className="relative text-left bg-card rounded-[1.6rem] border border-border/60 shadow-sm p-4 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all group">
+            <motion.button key={c.key} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05, type: 'spring', stiffness: 300, damping: 26 }} onClick={c.onClick}
+              className="relative text-left glass rounded-[1.6rem] p-4 hover:-translate-y-0.5 active:scale-[0.97] transition-all group">
               <div className="flex items-center gap-3">
                 <div className={`relative w-12 h-12 shrink-0 rounded-2xl bg-gradient-to-br ${c.grad} shadow-md shadow-black/10 flex items-center justify-center text-white group-hover:scale-105 transition-transform`}>
                   <c.icon className="w-6 h-6" strokeWidth={1.9} />
@@ -219,7 +204,7 @@ export function Dashboard() {
           <h2 className="text-xl font-extrabold tracking-tight text-foreground">Connected Drives</h2>
           <button onClick={() => navigate('/drives')} className="text-sm font-semibold text-blue-600 flex items-center gap-1">Manage <ArrowUpRight className="w-3.5 h-3.5" /></button>
         </div>
-        <div className="bg-card rounded-[1.75rem] border border-border/60 shadow-sm divide-y divide-border/50 overflow-hidden">
+        <div className="glass rounded-[1.75rem] divide-y divide-white/40 dark:divide-white/10 overflow-hidden">
           {drives.map(drive => {
             const pct = drive.total_space > 0 ? Math.min(100, (drive.used_space / drive.total_space) * 100) : 0;
             return (
@@ -254,7 +239,7 @@ export function Dashboard() {
             <button onClick={() => navigate('/recent')} className="text-sm font-semibold text-blue-600 hidden sm:flex items-center gap-1 shrink-0">View all <ArrowUpRight className="w-3.5 h-3.5" /></button>
           </div>
         </div>
-        <div className="bg-card rounded-[1.75rem] border border-border/60 overflow-hidden shadow-sm">
+        <div className="glass rounded-[1.75rem] overflow-hidden">
           {activeTab === 'all' && (filesLoading ? (
             <div className="p-4 space-y-3">{[0,1,2,3].map(i => <div key={i} className="flex items-center gap-4"><Skeleton className="w-14 h-14 rounded-2xl" /><div className="flex-1 space-y-2"><Skeleton className="h-4 w-2/3" /><Skeleton className="h-3 w-1/3" /></div><Skeleton className="h-4 w-14" /></div>)}</div>
           ) : recentFiles.length === 0 ? (
@@ -264,7 +249,7 @@ export function Dashboard() {
               {recentFiles.slice(0, 8).map(file => (
                 <RecentFileItem key={`${file.driveId}-${file.id}`} name={file.name} size={file.size ? parseInt(file.size, 10) : 0}
                   modifiedAt={new Date(file.modifiedTime)} type={getRecentFileType(file.mimeType)} driveName={file.driveName}
-                  thumbnailUrl={file.thumbnailLink} onClick={() => handleRecentFileClick(file)} />
+                  thumbnailUrl={driveThumbUrl(file.driveId, file.id, 300) || file.thumbnailLink} onClick={() => handleRecentFileClick(file)} />
               ))}
             </div>
           ))}
@@ -294,7 +279,7 @@ export function Dashboard() {
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {rootFolders.map(folder => (
                 <button key={`${folder.driveId}-${folder.id}`} onClick={() => navigate(`/drives/${folder.driveId}`, { state: { initialFolder: { id: folder.id, name: folder.name } } })}
-                  className="flex items-center gap-3 p-4 rounded-3xl border border-border/60 bg-card hover:shadow-md hover:-translate-y-0.5 transition-all text-left">
+                  className="flex items-center gap-3 p-4 rounded-3xl glass hover:-translate-y-0.5 active:scale-[0.98] transition-all text-left">
                   <div className="p-2.5 rounded-2xl bg-blue-500/10 shrink-0"><Folder className="w-5 h-5 text-blue-600" /></div>
                   <div className="min-w-0"><p className="text-sm font-bold text-foreground truncate">{folder.name}</p><p className="text-[11px] text-muted-foreground truncate">{folder.driveName}</p></div>
                 </button>
@@ -304,7 +289,7 @@ export function Dashboard() {
         </section>
       )}
 
-      <FilePreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
+      <FilePreviewModal file={previewFile} files={recentFiles.filter(f => f.mimeType.includes('image') || f.mimeType.includes('video'))} onClose={() => setPreviewFile(null)} />
     </div>
   );
 }

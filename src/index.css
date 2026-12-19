@@ -94,3 +94,35 @@
     background: var(--muted-foreground);
   }
 }
+
+@layer utilities {
+  /* iPhone-style Liquid Glass: frosted, translucent, specular edge.
+     Blur kept moderate + saturate for mobile performance. */
+  .glass {
+    background: linear-gradient(145deg, rgba(255,255,255,.72), rgba(255,255,255,.42));
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    backdrop-filter: blur(18px) saturate(160%);
+    border: 1px solid rgba(255,255,255,.65);
+    box-shadow: 0 10px 34px rgba(79,70,229,.13), inset 0 1px 0 rgba(255,255,255,.85), inset 0 -1px 0 rgba(255,255,255,.25);
+  }
+  .dark .glass {
+    background: linear-gradient(145deg, rgba(255,255,255,.13), rgba(255,255,255,.05));
+    border-color: rgba(255,255,255,.16);
+    box-shadow: 0 12px 36px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.22), inset 0 -1px 0 rgba(255,255,255,.05);
+  }
+  .glass-strong {
+    background: linear-gradient(145deg, rgba(255,255,255,.86), rgba(255,255,255,.58));
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    backdrop-filter: blur(22px) saturate(170%);
+    border: 1px solid rgba(255,255,255,.7);
+    box-shadow: 0 14px 40px rgba(79,70,229,.18), inset 0 1px 0 rgba(255,255,255,.9);
+  }
+  .dark .glass-strong {
+    background: linear-gradient(145deg, rgba(38,40,58,.78), rgba(18,18,28,.62));
+    border-color: rgba(255,255,255,.16);
+    box-shadow: 0 14px 40px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.2);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .glass, .glass-strong { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--card-bg); }
+  }
+}
