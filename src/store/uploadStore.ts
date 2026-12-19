@@ -79,6 +79,7 @@ export const useUploadStore = create<UploadState>((set, get) => ({
           const res = await fetch(`/api/drives/${task.driveId}/upload/session`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
             body: JSON.stringify({
               name: task.file.name,
               mimeType: task.file.type || 'application/octet-stream',
@@ -87,7 +88,10 @@ export const useUploadStore = create<UploadState>((set, get) => ({
             })
           });
 
-          if (!res.ok) throw new Error('Failed to create upload session');
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.code === 'REAUTH_REQUIRED' ? 'Drive expired - reconnect it from Connected Drives' : (errData.error || 'Failed to create upload session'));
+          }
           const data = await res.json();
           uploadUrl = data.uploadUrl;
 
@@ -95,8 +99,8 @@ export const useUploadStore = create<UploadState>((set, get) => ({
           set(state => ({
             tasks: state.tasks.map(t => t.id === id ? { ...t, uploadUrl } : t)
           }));
-        } catch (err) {
-          get().setTaskStatus(id, 'error', 'Session error');
+        } catch (err: any) {
+          get().setTaskStatus(id, 'error', err?.message || 'Session error');
           return;
         }
       }
