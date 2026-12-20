@@ -45,8 +45,8 @@ import { UploadManager } from './components/dashboard/UploadManager';
 import { startAutoBackupRunner } from './lib/autoBackup';
 import { useEffect, lazy, Suspense } from 'react';
 import { useAuthStore } from './store/authStore';
-import { Cloud } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { LogoSplash } from './components/LogoSplash';
 
 function AppContent() {
   const { checkAuth, isLoading } = useAuthStore();
@@ -59,18 +59,12 @@ function AppContent() {
   useEffect(() => startAutoBackupRunner(), []);
 
   if (isLoading && !['/privacy','/terms','/about','/oauth-complete'].includes(window.location.pathname) && !window.location.pathname.startsWith('/s/')) {
-    return (
-      <div className="h-screen w-screen flex flex-col items-center justify-center bg-background">
-        <div className="bg-blue-600 p-3 rounded-2xl text-white shadow-lg mb-4 animate-bounce">
-          <Cloud className="w-8 h-8" />
-        </div>
-      </div>
-    );
+    return <LogoSplash />;
   }
 
   return (
     <BrowserRouter>
-      <ErrorBoundary><Suspense fallback={<div className="h-screen flex items-center justify-center text-muted-foreground font-medium animate-pulse">Loading MyCloudHub…</div>}>
+      <ErrorBoundary><Suspense fallback={<LogoSplash />}>
       <Routes>
         {/* Auth Routes */}
         <Route element={<AuthLayout />}>
