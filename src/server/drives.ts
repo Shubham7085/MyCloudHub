@@ -18,7 +18,7 @@ const driveDocCache = new Map<string, { at: number; doc: any }>();
 async function getDriveDocCached(id: string): Promise<any> {
   const hit = driveDocCache.get(id);
   if (hit && Date.now() - hit.at < 60_000) return hit.doc;
-  const doc = await getDriveDocCached(id);
+  const doc = await db.collection('drives').doc(id).get();
   if (driveDocCache.size > 200) driveDocCache.clear();
   driveDocCache.set(id, { at: Date.now(), doc });
   return doc;
