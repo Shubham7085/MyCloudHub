@@ -172,9 +172,18 @@ async function proxyMedia(req: express.Request, res: express.Response, upstream:
   if (req.method === 'HEAD') { try { await upstream.body?.cancel(); } catch {} return res.end(); }
   return pipeWebBody(upstream.body, res);
 }
+// google-auth-library v10 getRequestHeaders() resolves to a fetch Headers
+// instance, NOT a plain object — spreading it ({...headers}) silently drops
+// the Authorization header, so Drive answered 401 and every audio/video/PDF
+// stream failed while thumbnails (which pass Headers through) kept working.
+async function authHeaderObject(oauth2Client: any, url: string): Promise<Record<string, string>> {
+  const h: any = await oauth2Client.getRequestHeaders(url);
+  if (h && typeof h.entries === 'function') return Object.fromEntries(h.entries());
+  return { ...(h || {}) };
+}
 async function fetchDriveOriginal(oauth2Client: any, fileId: string, range: ByteRange | null, signal?: AbortSignal) {
   const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
-  const headers: any = { ...(await oauth2Client.getRequestHeaders(url)), 'Accept-Encoding': 'identity' };
+  const headers: any = { ...(await authHeaderObject(oauth2Client, url)), 'Accept-Encoding': 'identity' };
   if (range) headers.Range = `bytes=${range.start}-${range.end}`;
   return fetch(url, { headers, signal, redirect: 'follow' });
 }
@@ -202,7 +211,7 @@ async function fetchCompatVideo(oauth2Client: any, driveId: string, fileId: stri
   for (const host of ['docs.google.com', 'drive.google.com']) {
     try {
       const infoUrl = `https://${host}/get_video_info?docid=${encodeURIComponent(fileId)}&eurl=${encodeURIComponent(APP_URL)}`;
-      const headers: any = { ...(await oauth2Client.getRequestHeaders(infoUrl)), 'User-Agent': 'Mozilla/5.0' };
+      const headers: any = { ...(await authHeaderObject(oauth2Client, infoUrl)), 'User-Agent': 'Mozilla/5.0' };
       const infoRes = await fetch(infoUrl, { headers, signal });
       if (!infoRes.ok) continue;
       const params = new URLSearchParams(await infoRes.text());
