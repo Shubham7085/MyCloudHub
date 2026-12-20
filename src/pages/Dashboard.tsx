@@ -13,7 +13,7 @@ import { useAuthStore } from '../store/authStore';
 import { useDriveStore } from '../store/driveStore';
 import { useUploadStore } from '../store/uploadStore';
 import { useNavigate } from 'react-router-dom';
-import { getStorageCategory, getRecentFileType, isFolder, formatSize, StorageCategory, directThumbUrl } from '../lib/fileUtils';
+import { getStorageCategory, getRecentFileType, isFolder, formatSize, StorageCategory, directThumbUrl, isPreviewableFile } from '../lib/fileUtils';
 import { filterByCategory, findDuplicateGroups, SmartCategoryKey } from '../lib/smartFiles';
 import { getBackupSettings } from '../lib/autoBackup';
 import { Camera } from 'lucide-react';
@@ -105,7 +105,7 @@ export function Dashboard() {
   };
   const handleRecentFileClick = (file: DriveFile) => {
     if (isFolder(file.mimeType)) { navigate(`/drives/${file.driveId}`, { state: { initialFolder: { id: file.id, name: file.name } } }); return; }
-    if (file.mimeType.includes('image') || file.mimeType.includes('video')) setPreviewFile({ ...file, driveId: file.driveId });
+    if (isPreviewableFile(file.mimeType, file.name)) setPreviewFile({ ...file, driveId: file.driveId });
     else if (file.webViewLink) window.open(file.webViewLink, '_blank');
   };
   // Categories are cross-drive: counts come from all drives' recent files,
@@ -353,7 +353,7 @@ export function Dashboard() {
           setRecentFiles(prev => prev.filter(f => !(f.id === fileId && f.driveId === actionFile?.driveId)));
           toast('Moved to trash. Restore it within 30 days.');
         }} />
-      <FilePreviewModal file={previewFile} files={recentFiles.filter(f => f.mimeType.includes('image') || f.mimeType.includes('video'))} onClose={() => setPreviewFile(null)} />
+      <FilePreviewModal file={previewFile} files={recentFiles.filter(f => isPreviewableFile(f.mimeType, f.name))} onClose={() => setPreviewFile(null)} />
     </div>
   );
 }

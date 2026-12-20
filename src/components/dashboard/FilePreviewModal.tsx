@@ -119,6 +119,66 @@ function TextDocViewer({ file, src }: { file: PreviewableFile; src: string }) {
   );
 }
 
+// Android Chrome has no built-in PDF viewer for iframes (blank page), so PDFs
+// are rendered here with PDF.js, lazy-loaded only when a PDF is opened.
+function PdfViewer({ file, src }: { file: PreviewableFile; src: string }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
+  const [pages, setPages] = useState(0);
+  useEffect(() => {
+    let live = true;
+    let doc: any = null;
+    (async () => {
+      try {
+        const pdfjs: any = await import('pdfjs-dist');
+        const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+        pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+        doc = await pdfjs.getDocument({ url: src, withCredentials: true }).promise;
+        if (!live) return;
+        setPages(doc.numPages);
+        const box = boxRef.current;
+        if (!box) return;
+        box.innerHTML = '';
+        const width = Math.min(box.clientWidth - 16, 860);
+        const maxPages = Math.min(doc.numPages, 60);
+        for (let n = 1; n <= maxPages; n++) {
+          if (!live) return;
+          const page = await doc.getPage(n);
+          const base = page.getViewport({ scale: 1 });
+          const scale = Math.min(2.5, (width / base.width) * Math.min(window.devicePixelRatio || 1, 2));
+          const viewport = page.getViewport({ scale });
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.floor(viewport.width);
+          canvas.height = Math.floor(viewport.height);
+          canvas.style.width = `${Math.floor(viewport.width / Math.min(window.devicePixelRatio || 1, 2))}px`;
+          canvas.style.maxWidth = '100%';
+          canvas.className = 'mx-auto mb-3 rounded-lg bg-white shadow';
+          box.appendChild(canvas);
+          await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+          if (live && n === 1) setState('ok');
+        }
+        if (live) setState('ok');
+      } catch {
+        if (live) setState('error');
+      }
+    })();
+    return () => { live = false; try { doc?.destroy(); } catch { /* noop */ } };
+  }, [src]);
+  return (
+    <div className="w-[94vw] max-w-3xl h-[76vh] rounded-2xl bg-slate-800/80 shadow-2xl overflow-hidden flex flex-col"
+      onClick={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} onTouchEnd={e => e.stopPropagation()}>
+      <div className="flex items-center gap-2 px-4 py-3 bg-slate-900/80 text-white">
+        <FileText className="w-5 h-5 text-rose-400 shrink-0" />
+        <span className="font-semibold truncate text-sm flex-1">{file.name}</span>
+        {pages > 0 && <span className="text-xs text-white/60 shrink-0">{pages} {pages === 1 ? 'page' : 'pages'}</span>}
+      </div>
+      {state === 'loading' && <p className="p-6 text-white/70 text-sm">Loading PDF…</p>}
+      {state === 'error' && <p className="p-6 text-red-300 text-sm">Could not load this PDF. Use Download or Open in Drive below.</p>}
+      <div ref={boxRef} className="flex-1 overflow-y-auto overflow-x-hidden p-2" />
+    </div>
+  );
+}
+
 export function FilePreviewModal({ file, files, onClose }: Props) {
   const [removed, setRemoved] = useState<Record<string,boolean>>({});
   const rawList = files && files.length ? files : (file ? [file] : []);
@@ -412,10 +472,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
               onPrev={() => prevAudio !== undefined && setIndex(prevAudio)}
               onNext={(shuffle) => { if (shuffle && audioIndexes.length > 1) { const pool = audioIndexes.filter(i => i !== index); setIndex(pool[Math.floor(Math.random() * pool.length)]); } else if (nextAudio !== undefined) setIndex(nextAudio); }} />
           ) : isPdf && streamUrlOf(current) ? (
-            <div key={current.id} className="flex flex-col items-center gap-2" onClick={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} onTouchEnd={e => e.stopPropagation()}>
-              <iframe src={streamUrlOf(current)} title={current.name} className="w-[94vw] max-w-3xl h-[76vh] rounded-2xl bg-white shadow-2xl" />
-              <p className="text-white/60 text-[11px] px-6 text-center">PDF not loading? Use Download or Open in Drive below.</p>
-            </div>
+            <PdfViewer file={current} src={streamUrlOf(current)!} />
           ) : isTextDoc && streamUrlOf(current) ? (
             <TextDocViewer file={current} src={streamUrlOf(current)!} />
           ) : isOfficeDoc ? (

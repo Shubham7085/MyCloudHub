@@ -5,7 +5,7 @@ import { useDriveStore } from '../store/driveStore';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { File as FileIcon, MoreVertical, Trash2, Clock, Star, Users, LayoutGrid, List as ListIcon } from 'lucide-react';
 import { Button } from '../components/ui/Button';
-import { formatSize, formatDate, getFileIcon, isFolder, directThumbUrl } from '../lib/fileUtils';
+import { formatSize, formatDate, getFileIcon, isFolder, directThumbUrl, isPreviewableFile } from '../lib/fileUtils';
 import { FileActionModal } from '../components/dashboard/FileActionModal';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
 import { BackButton } from '../components/ui/BackButton';
@@ -71,7 +71,7 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
       if (file.driveId) navigate(`/drives/${file.driveId}`, { state: { initialFolder: { id: file.id, name: file.name } } });
       return;
     }
-    if (file.mimeType && (file.mimeType.includes('image') || file.mimeType.includes('video'))) {
+    if (isPreviewableFile(file.mimeType, file.name)) {
       setPreviewFile({ ...file, driveId: file.driveId });
     } else if (file.webViewLink) {
       window.open(file.webViewLink, '_blank');
@@ -206,7 +206,7 @@ export function CrossDriveView({ mode }: CrossDriveViewProps) {
         }}
       />
 
-      <FilePreviewModal file={previewFile} files={sortedFiles.filter((f:any) => f.mimeType?.includes('image') || f.mimeType?.includes('video'))} onClose={() => setPreviewFile(null)} />
+      <FilePreviewModal file={previewFile} files={sortedFiles.filter((f:any) => isPreviewableFile(f.mimeType, f.name))} onClose={() => setPreviewFile(null)} />
     </div>
   );
 }

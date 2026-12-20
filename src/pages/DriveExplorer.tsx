@@ -33,7 +33,7 @@ interface Breadcrumb {
 }
 
 import { FileActionModal } from '../components/dashboard/FileActionModal';
-import { formatSize, formatDate, getFileIcon, isFolder, directThumbUrl } from '../lib/fileUtils';
+import { formatSize, formatDate, getFileIcon, isFolder, directThumbUrl, isPreviewableFile } from '../lib/fileUtils';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
 import { FileListItem } from '../components/dashboard/FileListItem';
 
@@ -244,7 +244,7 @@ export function DriveExplorer() {
     if (selected.size > 0) { toggleSelect(file.id); return; }
     if (isFolder(file.mimeType)) {
       handleNavigateToFolder(file.id, file.name);
-    } else if (file.mimeType.includes('image') || file.mimeType.includes('video')) {
+    } else if (isPreviewableFile(file.mimeType, file.name)) {
       setPreviewFile({ ...file, driveId });
     } else {
       window.open(file.webViewLink, '_blank');
@@ -578,7 +578,7 @@ export function DriveExplorer() {
         onDelete={handleDelete}
       />
 
-      <FilePreviewModal file={previewFile} files={files.filter(f => f.mimeType.includes('image') || f.mimeType.includes('video')).map(f => ({ ...f, driveId }))} onClose={() => setPreviewFile(null)} />
+      <FilePreviewModal file={previewFile} files={files.filter(f => isPreviewableFile(f.mimeType, f.name)).map(f => ({ ...f, driveId }))} onClose={() => setPreviewFile(null)} />
     </div>
   );
 }

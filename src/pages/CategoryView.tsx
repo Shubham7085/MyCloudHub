@@ -13,7 +13,7 @@ import { Button } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
 import { FileActionModal } from '../components/dashboard/FileActionModal';
-import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl } from '../lib/fileUtils';
+import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl, isPreviewableFile } from '../lib/fileUtils';
 import { fetchAllDriveFiles, filterByCategory, findDuplicateGroups, trashFile, SmartFile, SmartCategoryKey } from '../lib/smartFiles';
 
 const META: Record<SmartCategoryKey, { label: string; icon: any; grad: string }> = {
@@ -43,20 +43,7 @@ export function CategoryView() {
   const [aiInfo, setAiInfo] = useState<Record<string, string>>({});
   const aiEnabled = usePrefsStore(s => s.aiEnabled);
   const [visible, setVisible] = useState(60);
-  const [similar, setSimilar] = useState<{ tag: string; files: SmartFile[] }[]>([]);
   useEffect(() => { setVisible(60); }, [category, filters]);
-  useEffect(() => {
-    if (category !== 'images' || !allFiles.length) { setSimilar([]); return; }
-    fetch('/api/drives/ai/index', { credentials: 'include' }).then(r => r.ok ? r.json() : { items: [] }).then(d => {
-      const byKey = new Map<string, SmartFile>(allFiles.map(f => [`${f.driveId}_${f.id}`, f] as [string, SmartFile]));
-      const groups = new Map<string, SmartFile[]>();
-      for (const it of d.items || []) for (const t of (it.tags || []).slice(0, 6)) {
-        const f = byKey.get(`${it.driveId}_${it.fileId}`); if (!f) continue;
-        const arr = groups.get(t) || []; if (!arr.some(x => x.id === f.id)) arr.push(f); groups.set(t, arr);
-      }
-      setSimilar([...groups.entries()].filter(([, fs]) => fs.length >= 3).sort((a, b) => b[1].length - a[1].length).slice(0, 6).map(([tag, files]) => ({ tag, files })));
-    }).catch(() => setSimilar([]));
-  }, [category, allFiles]);
 
   const load = useCallback(async () => {
     if (loadingRef.current) return;
@@ -101,7 +88,7 @@ export function CategoryView() {
   const handleFileClick = (file: SmartFile) => {
     if (isFolder(file.mimeType)) {
       navigate(`/drives/${file.driveId}`, { state: { initialFolder: { id: file.id, name: file.name } } });
-    } else if (file.mimeType.includes('image') || file.mimeType.includes('video')) {
+    } else if (isPreviewableFile(file.mimeType, file.name)) {
       setPreviewFile({ ...file, driveId: file.driveId });
     } else if (file.webViewLink) {
       window.open(file.webViewLink, '_blank');
@@ -217,20 +204,12 @@ export function CategoryView() {
       ) : category === 'duplicates' ? (
         <DuplicateGroups groups={dupGroups} onDeleted={(keys) => setAllFiles(prev => prev.filter(f => !keys.has(`${f.driveId}-${f.id}`)))} />
       ) : (
-        <>
-        {similar.length > 0 && <div className="space-y-3 mb-4"><p className="font-bold text-sm">✨ Similar photos (by AI tags)</p>
-          <div className="flex gap-2 overflow-x-auto pb-1">{similar.map(g => (
-            <button key={g.tag} onClick={() => setPreviewFile(g.files[0] as any)} className="shrink-0 text-left glass rounded-2xl p-2 w-28">
-              <img src={driveThumbUrl(g.files[0].driveId, g.files[0].id, 300)} alt="" loading="lazy" referrerPolicy="no-referrer" className="w-full h-20 object-cover rounded-xl" />
-              <span className="block text-xs font-bold mt-1.5 truncate">{g.tag}</span><span className="text-[11px] text-muted-foreground">{g.files.length} photos</span>
-            </button>))}</div></div>}
         <div className="glass rounded-[1.75rem] overflow-hidden shadow-sm">
           <div className="divide-y divide-border/50">
             {files.slice(0, visible).map(f => renderRow(f, false))}
           </div>
           {visible < files.length && <button className="w-full py-4 text-sm font-semibold text-primary" onClick={() => setVisible(v => v + 60)}>Show more ({files.length - visible} remaining)</button>}
         </div>
-        </>
       )}
 
       <FileActionModal isOpen={!!actionFile} onClose={() => setActionFile(null)} file={actionFile} driveId={actionFile?.driveId || ''}
@@ -247,7 +226,7 @@ export function CategoryView() {
           setAllFiles(prev => prev.filter(f => !(f.id === fileId && f.driveId === actionFile?.driveId)));
           toast('Moved to trash. Restore it within 30 days.');
         }} />
-      <FilePreviewModal file={previewFile} files={files.filter((f:any) => f.mimeType?.includes('image') || f.mimeType?.includes('video'))} onClose={() => setPreviewFile(null)} />
+      <FilePreviewModal file={previewFile} files={files.filter((f:any) => isPreviewableFile(f.mimeType, f.name))} onClose={() => setPreviewFile(null)} />
     </div>
   );
 }

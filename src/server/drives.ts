@@ -92,6 +92,28 @@ const sendDriveError = async (res: express.Response, error: any, driveDoc: any, 
 // phone). Browsers need exact 206 responses to find the MP4 moov atom and to
 // seek in a 100 MB file, so ranges are parsed/clamped here and synthesised
 // by slicing when an upstream ignores Range instead of trusting it blindly.
+
+// Drive sometimes stores audio/documents as application/octet-stream; serving
+// that with nosniff makes the browser refuse to play/preview. Recover a real
+// type from the extension for known media/document formats.
+const EXT_MIME: Record<string, string> = {
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav',
+  ogg: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', amr: 'audio/amr',
+  pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', log: 'text/plain; charset=utf-8',
+  md: 'text/markdown; charset=utf-8', csv: 'text/csv; charset=utf-8',
+  json: 'application/json', xml: 'application/xml',
+};
+function effectiveMime(mime: string, name?: string): string {
+  if (mime && mime !== 'application/octet-stream' && mime !== 'binary/octet-stream') return mime;
+  const ext = (name?.split('.').pop() || '').toLowerCase();
+  return EXT_MIME[ext] || mime || 'application/octet-stream';
+}
+function isSafeInlineMime(mime: string): boolean {
+  // text/html deliberately excluded (stored-XSS); it stays sandboxed/download.
+  return /^(image\/(?!svg\+xml)|video\/|audio\/|text\/(plain|csv|markdown))/.test(mime)
+    || mime === 'application/pdf' || mime === 'application/json';
+}
+
 type ByteRange = { start: number; end: number };
 function parseByteRange(header: unknown, size: number): ByteRange | null | 'invalid' {
   if (!header || !Number.isFinite(size) || size <= 0) return null;
@@ -134,6 +156,7 @@ async function proxyMedia(req: express.Request, res: express.Response, upstream:
   res.setHeader('Accept-Ranges', 'bytes');
   res.setHeader('X-MyCloudHub-Media-Source', source);
   if (!inline) res.setHeader('Content-Security-Policy', 'sandbox');
+  else { res.setHeader('X-Frame-Options', 'SAMEORIGIN'); res.setHeader('Content-Security-Policy', "frame-ancestors 'self'"); }
   if (range) {
     const length = range.end - range.start + 1;
     res.status(206);
@@ -1287,9 +1310,9 @@ router.get('/:id/files/:fileId/stream', requireAuth, async (req: AuthRequest, re
     if (file.data.mimeType?.includes('application/vnd.google-apps.')) {
       return res.status(400).json({ error: 'Cannot stream Google Workspace documents.' });
     }
-    const mime = file.data.mimeType || 'application/octet-stream';
+    const mime = effectiveMime(file.data.mimeType || 'application/octet-stream', file.data.name || undefined);
     const size = Number(file.data.size || 0);
-    const safeInline = (/^(image\/(?!svg\+xml)|video\/|audio\/)/.test(mime) || mime === 'application/pdf');
+    const safeInline = isSafeInlineMime(mime);
     const parsed = parseByteRange(req.headers.range, size);
     if (parsed === 'invalid') { res.setHeader('Content-Range', `bytes */${size}`); return res.status(416).end(); }
     const range = parsed as ByteRange | null;
@@ -1471,9 +1494,9 @@ router.get('/share/:token/preview', rateLimit({ windowMs: 600000, max: 300 }), a
     if (!drive) return res.status(404).json({ error: 'Drive not found' });
     const resolved = await resolveSharedFile(drive, sh, String(req.query.f || '') || undefined);
     if (!resolved || resolved.isFolder) return res.status(404).json({ error: 'File not found' });
-    const mime = resolved.meta.mimeType || 'application/octet-stream';
+    const mime = effectiveMime(resolved.meta.mimeType || 'application/octet-stream', resolved.meta.name || sh.name);
     if (mime.includes('application/vnd.google-apps.')) return res.status(400).json({ error: 'Preview is not available for this file type' });
-    const safeInline = (/^(image\/(?!svg\+xml)|video\/|audio\/|text\/plain)/.test(mime) || mime === 'application/pdf');
+    const safeInline = isSafeInlineMime(mime);
     const size = Number(resolved.meta.size || 0);
     const parsed = parseByteRange(req.headers.range, size);
     if (parsed === 'invalid') { res.setHeader('Content-Range', `bytes */${size}`); return res.status(416).end(); }

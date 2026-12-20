@@ -37,6 +37,20 @@ export const getFileIcon = (mimeType: string) => {
 
 export const isFolder = (mimeType: string) => mimeType === 'application/vnd.google-apps.folder';
 
+// Files the in-app viewer can actually show/play. Audio and documents must
+// open the viewer too — sending them to the Drive webViewLink leaves phone
+// users on a blank/account-chooser page where nothing plays or previews.
+export const isPreviewableFile = (mimeType?: string, name?: string) => {
+  const mime = (mimeType || '').toLowerCase();
+  const ext = (name?.split('.').pop() || '').toLowerCase();
+  return mime.includes('image') || mime.includes('video') || mime.includes('audio')
+    || mime === 'application/pdf' || mime.startsWith('text/')
+    || ['application/json', 'application/xml', 'application/javascript'].includes(mime)
+    || /officedocument|msword|ms-excel|ms-powerpoint|opendocument|google-apps\.(document|spreadsheet|presentation)/.test(mime)
+    || ['mp3','m4a','aac','wav','ogg','opus','flac','amr','pdf','txt','md','csv','log','json','xml','doc','docx','xls','xlsx','ppt','pptx','odt','ods','odp','rtf'].includes(ext);
+};
+
+
 // Buckets used by the Storage Breakdown widgets on the Dashboard.
 export type StorageCategory = 'documents' | 'images' | 'videos' | 'audio' | 'archives' | 'other';
 

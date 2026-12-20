@@ -4,7 +4,7 @@ import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { BackButton } from '../components/ui/BackButton';
 import { toast, confirmDialog } from '../store/toastStore';
-import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl } from '../lib/fileUtils';
+import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl, isPreviewableFile } from '../lib/fileUtils';
 import { getVaultToken, setVaultToken, vaultHeaders } from '../lib/vault';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
 import { downloadWithNotification } from '../lib/download';
@@ -102,7 +102,7 @@ export function Vault() {
 
   const token = getVaultToken();
   const previewFiles: PreviewableFile[] = items
-    .filter(i => i.mimeType?.includes('image') || i.mimeType?.includes('video'))
+    .filter(i => isPreviewableFile(i.mimeType, i.name))
     .map(i => ({ ...i, vaultToken: token, inVault: true }));
 
   return (
@@ -163,9 +163,9 @@ export function Vault() {
                 <div key={`${item.driveId}-${item.id}`} className="glass rounded-[1.4rem] overflow-hidden">
                   <button type="button" className="block w-full aspect-[4/3] bg-muted/30 relative"
                     onClick={() => {
-                      if (item.mimeType?.includes('image') || item.mimeType?.includes('video'))
+                      if (isPreviewableFile(item.mimeType, item.name))
                         setPreview({ ...item, vaultToken: token, inVault: true });
-                      else toast('Preview is available for photos and videos. Use Download for this file.', 'info');
+                      else toast('Preview is not available for this file type. Use Download for this file.', 'info');
                     }}>
                     {(item.mimeType?.includes('image') || item.mimeType?.includes('video')) ? (
                       <img src={driveThumbUrl(item.driveId, item.id, 400, token)} alt="" loading="lazy"
@@ -182,9 +182,9 @@ export function Vault() {
                     <p className="text-[11px] text-muted-foreground mt-1">{formatSize(item.size)}{item.modifiedTime ? ` · ${formatDate(item.modifiedTime)}` : ''}</p>
                     <div className="flex gap-1.5 mt-2.5">
                       <button type="button" aria-label={`Preview ${item.name}`} title="Preview"
-                        onClick={() => (item.mimeType?.includes('image') || item.mimeType?.includes('video'))
+                        onClick={() => isPreviewableFile(item.mimeType, item.name)
                           ? setPreview({ ...item, vaultToken: token, inVault: true })
-                          : toast('Preview is available for photos and videos. Use Download for this file.', 'info')}
+                          : toast('Preview is not available for this file type. Use Download for this file.', 'info')}
                         className="flex-1 h-9 rounded-full bg-muted/60 flex items-center justify-center text-muted-foreground hover:text-foreground active:scale-95 transition"><Eye className="w-4 h-4" /></button>
                       <button type="button" aria-label={`Download ${item.name}`} title="Download"
                         onClick={() => void downloadWithNotification(`/api/drives/${item.driveId}/files/${item.id}/download?vt=${encodeURIComponent(token)}`, item.name, Number(item.size) || undefined)}

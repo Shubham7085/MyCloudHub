@@ -37,6 +37,7 @@
     "motion": "^13.0.0",
     "multer": "^2.2.0",
     "nodemailer": "^10.6.7",
+    "pdfjs-dist": "4.10.38",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "react-dropzone": "^20.0.0",
