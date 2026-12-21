@@ -3,6 +3,8 @@ import { Images, Plus, Trash2, X, Check, Play, Sparkles, Pencil, ArrowLeft, Sear
 import { Button } from '../components/ui/Button';
 import { BackButton } from '../components/ui/BackButton';
 import { toast, confirmDialog } from '../store/toastStore';
+import { countLabel } from '../lib/fileUtils';
+import { haptic } from '../lib/haptics';
 
 interface AlbumItem { driveId: string; fileId: string; name: string; mimeType: string; addedAt?: string }
 interface Album { id: string; name: string; items: AlbumItem[]; itemCount: number; created_at?: string }
@@ -159,7 +161,7 @@ export function Albums() {
             ) : (
               <>
                 <h2 className="text-lg font-bold truncate">{open.name}</h2>
-                <span className="text-xs text-muted-foreground font-medium">{open.itemCount} items</span>
+                <span className="text-xs text-muted-foreground font-medium">{countLabel(open.itemCount, 'item')}</span>
                 <Button variant="ghost" size="icon" title="Rename album" onClick={() => { setRenameText(open.name); setRenaming(true); }}><Pencil className="w-4 h-4" /></Button>
                 <Button variant="ghost" size="icon" title="Delete album" className="text-red-500 hover:bg-red-50" onClick={() => deleteAlbum(open)}><Trash2 className="w-4 h-4" /></Button>
               </>
@@ -196,7 +198,7 @@ export function Albums() {
                     : <div className="aspect-square w-full bg-muted flex items-center justify-center text-muted-foreground"><Images className="w-10 h-10" /></div>}
                   <div className="p-3">
                     <p className="font-bold truncate">{album.name}</p>
-                    <p className="text-xs text-muted-foreground font-medium">{album.itemCount} items</p>
+                    <p className="text-xs text-muted-foreground font-medium">{countLabel(album.itemCount, 'item')}</p>
                   </div>
                 </button>
               ))}

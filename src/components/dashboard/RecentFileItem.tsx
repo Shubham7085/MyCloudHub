@@ -35,7 +35,7 @@ export function RecentFileItem({ name, size, modifiedAt, type, thumbnailUrl, isS
       {onActions && (
         <button type="button" aria-label={`Actions for ${name}`} title="File actions"
           onClick={(e) => { e.stopPropagation(); onActions(); }}
-          className="w-10 h-10 -mr-1 shrink-0 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted active:scale-90 transition-transform">
+          className="tap44 w-10 h-10 -mr-1 shrink-0 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted active:scale-90 transition-transform">
           <MoreVertical className="w-5 h-5" />
         </button>
       )}

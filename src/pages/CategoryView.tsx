@@ -13,7 +13,8 @@ import { Button } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
 import { FileActionModal } from '../components/dashboard/FileActionModal';
-import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl, isPreviewableFile } from '../lib/fileUtils';
+import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl, isPreviewableFile, countLabel } from '../lib/fileUtils';
+import { haptic } from '../lib/haptics';
 import { fetchAllDriveFiles, filterByCategory, findDuplicateGroups, trashFile, SmartFile, SmartCategoryKey } from '../lib/smartFiles';
 
 const META: Record<SmartCategoryKey, { label: string; icon: any; grad: string }> = {
@@ -99,7 +100,7 @@ export function CategoryView() {
     if (!(await confirmDialog(`Move "${file.name}" to trash?`, 'You can restore it from Trash within 30 days.', 'Move to trash'))) return;
     setDeletingId(`${file.driveId}-${file.id}`);
     try {
-      if (await trashFile(file)) {
+      if (await trashFile(file)) { haptic([12, 40, 12]);
         setAllFiles(prev => prev.filter(f => !(f.id === file.id && f.driveId === file.driveId)));
       } else {
         toast('Could not delete. Please try again.', 'error');
@@ -123,20 +124,21 @@ export function CategoryView() {
         <div className="w-14 h-14 rounded-2xl bg-muted flex items-center justify-center shrink-0">{getFileIcon(file.mimeType)}</div>
       )}
       <div className="flex-1 min-w-0">
-        <p className="font-semibold text-sm text-foreground truncate">{file.name}</p>
-        {aiInfo[file.id] && <p className="text-[11px] text-violet-600 dark:text-violet-300 mt-0.5 truncate">✨ {aiInfo[file.id]}</p>}
+        <p className="font-semibold text-sm text-foreground break-all line-clamp-2 leading-snug" title={file.name}>{file.name}</p>
+        {aiInfo[file.id] && <p className="text-xs text-violet-600 dark:text-violet-300 mt-0.5 truncate">✨ {aiInfo[file.id]}</p>}
         <p className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-1">
           <HardDrive className="w-3 h-3 shrink-0" />
           <span className="truncate">{file.driveName || 'Google Drive'}</span>
-          <span className="shrink-0">• {formatDate(file.modifiedTime)}</span>
+          <span className="shrink-0">• {formatDate(file.modifiedTime)}</span><span className="shrink-0 min-[430px]:hidden">• {formatSize(file.size)}</span>
         </p>
       </div>
-      <span className="text-sm font-semibold text-muted-foreground shrink-0">{formatSize(file.size)}</span>
+      <span className="hidden min-[430px]:block text-sm font-semibold text-muted-foreground shrink-0">{formatSize(file.size)}</span>
       {aiEnabled && file.mimeType.includes('image') && (
-        <Button variant="ghost" size="sm" className="text-violet-600 h-9 px-2.5 shrink-0" disabled={analyzingId === file.id}
+        <button type="button" aria-label={analyzingId === file.id ? 'Analysing with AI' : 'Add AI tags'} title="Add AI tags"
+          className="tap44 w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-violet-600 hover:bg-violet-500/10 active:scale-90 transition-transform disabled:opacity-50" disabled={analyzingId === file.id}
           onClick={(e) => { e.stopPropagation(); handleAnalyze(file); }}>
-          <Sparkles className="w-4 h-4 mr-1" />{analyzingId === file.id ? '…' : 'AI'}
-        </Button>
+          {analyzingId === file.id ? <span className="w-4 h-4 rounded-full border-2 border-violet-500 border-t-transparent animate-spin" /> : <Sparkles className="w-4.5 h-4.5" />}
+        </button>
       )}
       {showDelete && (
         <Button
@@ -151,7 +153,7 @@ export function CategoryView() {
       )}
       <button type="button" aria-label={`Actions for ${file.name}`} title="File actions"
         onClick={(e) => { e.stopPropagation(); setActionFile(file); }}
-        className="w-10 h-10 -mr-1 shrink-0 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted active:scale-90 transition-transform">
+        className="tap44 w-10 h-10 -mr-1 shrink-0 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted active:scale-90 transition-transform">
         <MoreVertical className="w-5 h-5" />
       </button>
     </div>
@@ -167,7 +169,7 @@ export function CategoryView() {
         <div className="min-w-0">
           <h1 className="text-2xl font-extrabold tracking-tight text-foreground">{meta.label}</h1>
           <p className="text-sm text-muted-foreground font-medium">
-            {loading && !files.length ? 'Loading…' : `${files.length} files • ${formatSize(totalSize)} • from all connected drives`}
+            {loading && !files.length ? 'Loading…' : `${countLabel(files.length, 'file')} • ${formatSize(totalSize)} • from all connected drives`}
           </p>
         </div>
       </div>

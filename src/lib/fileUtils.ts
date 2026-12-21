@@ -35,6 +35,12 @@ export const getFileIcon = (mimeType: string) => {
   return React.createElement(FileIcon, { className: "w-5 h-5 text-slate-500" });
 };
 
+// "1 file" / "2 files" — never "1 files".
+export const plural = (n: number, singular: string, pluralForm?: string) =>
+  n === 1 ? singular : (pluralForm || `${singular}s`);
+export const countLabel = (n: number, singular: string, pluralForm?: string) =>
+  `${n.toLocaleString('en-IN')} ${plural(n, singular, pluralForm)}`;
+
 export const isFolder = (mimeType: string) => mimeType === 'application/vnd.google-apps.folder';
 
 // Files the in-app viewer can actually show/play. Audio and documents must

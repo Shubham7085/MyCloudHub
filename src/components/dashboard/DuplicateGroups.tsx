@@ -4,6 +4,7 @@ import { Button } from '../ui/Button';
 import { formatSize, formatDate, getFileIcon, driveThumbUrl } from '../../lib/fileUtils';
 import { DuplicateGroup, SmartFile, batchDeleteFiles } from '../../lib/smartFiles';
 import { confirmDialog } from '../../store/toastStore';
+import { haptic } from '../../lib/haptics';
 import { notifyDone, notifyProgress, clearProgress } from '../../lib/notify';
 
 const keyOf = (f: SmartFile) => `${f.driveId}-${f.id}`;
@@ -71,7 +72,7 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
     report(true); clearProgress('duplicates');
     setBusy(false); setProgress(null);
     setSelected(new Set());
-    if (done.size) onDeleted(done);
+    if (done.size) { haptic([12, 40, 12]); onDeleted(done); }
     notifyDone(failed ? 'Duplicates cleanup' : 'Duplicates removed',
       `${done.size} duplicate${done.size === 1 ? '' : 's'} moved to trash (${formatSize(freed)} frees up after 30 days or when trash is emptied)${failed ? `, ${failed} could not be moved` : ''}.`,
       failed ? 'error' : 'success', 'duplicates');
@@ -120,7 +121,7 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
                     <div className="flex-1 min-w-0">
                       <p className="font-semibold text-sm text-foreground truncate flex items-center gap-2">
                         <span className="truncate">{f.name}</span>
-                        {i === 0 && <span className="shrink-0 text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-full">KEEP</span>}
+                        {i === 0 && <span className="shrink-0 text-xs font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-full">KEEP</span>}
                       </p>
                       <p className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-1">
                         <HardDrive className="w-3 h-3 shrink-0" />
@@ -136,7 +137,7 @@ export function DuplicateGroups({ groups, onDeleted }: { groups: DuplicateGroup[
           </section>
         );
       })}
-      <p className="text-[11px] text-muted-foreground">Duplicate means the same content (checksum) or the same name and size, across all drives. Deleted copies go to Trash and can be restored within 30 days.</p>
+      <p className="text-xs text-muted-foreground">Duplicate means the same content (checksum) or the same name and size, across all drives. Deleted copies go to Trash and can be restored within 30 days.</p>
 
       {(selectedFiles.length > 0 || progress) && (
         <div className="fixed left-1/2 -translate-x-1/2 bottom-24 md:bottom-8 z-40 glass rounded-3xl shadow-2xl px-4 py-3 w-[min(94vw,26rem)]">

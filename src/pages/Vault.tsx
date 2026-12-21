@@ -8,6 +8,7 @@ import { formatSize, formatDate, getFileIcon, isFolder, driveThumbUrl, isPreview
 import { getVaultToken, setVaultToken, vaultHeaders } from '../lib/vault';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
 import { downloadWithNotification } from '../lib/download';
+import { haptic } from '../lib/haptics';
 
 // Private Vault: files/folders moved here are hidden from every list and
 // search in MyCloudHub and need the vault password to open. They still live
@@ -83,7 +84,7 @@ export function Vault() {
   const trashItem = async (item: any) => {
     if (!(await confirmDialog(`Move "${item.name}" to trash?`, 'You can restore it from Trash within 30 days.', 'Move to trash'))) return;
     const r = await fetch(`/api/drives/${item.driveId}/files/${item.id}`, { method: 'DELETE', credentials: 'include', headers: vaultHeaders() });
-    if (r.ok) { setItems(prev => prev.filter(x => !(x.driveId === item.driveId && x.id === item.id))); toast('Moved to trash.', 'success'); }
+    if (r.ok) { setItems(prev => prev.filter(x => !(x.driveId === item.driveId && x.id === item.id))); haptic([12, 40, 12]); toast('Moved to trash.', 'success'); }
     else toast('Could not move to trash.', 'error');
   };
 
@@ -179,22 +180,22 @@ export function Vault() {
                   </button>
                   <div className="p-3">
                     <p className="text-[13px] font-bold leading-snug break-all line-clamp-2" title={item.name}>{item.name}</p>
-                    <p className="text-[11px] text-muted-foreground mt-1">{formatSize(item.size)}{item.modifiedTime ? ` · ${formatDate(item.modifiedTime)}` : ''}</p>
+                    <p className="text-xs text-muted-foreground mt-1">{formatSize(item.size)}{item.modifiedTime ? ` · ${formatDate(item.modifiedTime)}` : ''}</p>
                     <div className="flex gap-1.5 mt-2.5">
                       <button type="button" aria-label={`Preview ${item.name}`} title="Preview"
                         onClick={() => isPreviewableFile(item.mimeType, item.name)
                           ? setPreview({ ...item, vaultToken: token, inVault: true })
                           : toast('Preview is not available for this file type. Use Download for this file.', 'info')}
-                        className="flex-1 h-9 rounded-full bg-muted/60 flex items-center justify-center text-muted-foreground hover:text-foreground active:scale-95 transition"><Eye className="w-4 h-4" /></button>
+                        className="flex-1 h-11 rounded-full bg-muted/60 flex items-center justify-center text-muted-foreground hover:text-foreground active:scale-95 transition"><Eye className="w-4 h-4" /></button>
                       <button type="button" aria-label={`Download ${item.name}`} title="Download"
                         onClick={() => void downloadWithNotification(`/api/drives/${item.driveId}/files/${item.id}/download?vt=${encodeURIComponent(token)}`, item.name, Number(item.size) || undefined)}
-                        className="flex-1 h-9 rounded-full bg-muted/60 flex items-center justify-center text-muted-foreground hover:text-foreground active:scale-95 transition"><Download className="w-4 h-4" /></button>
+                        className="flex-1 h-11 rounded-full bg-muted/60 flex items-center justify-center text-muted-foreground hover:text-foreground active:scale-95 transition"><Download className="w-4 h-4" /></button>
                       <button type="button" aria-label={`Remove ${item.name} from vault`} title="Remove from vault"
                         onClick={() => removeFromVault(item)}
-                        className="flex-1 h-9 rounded-full bg-muted/60 flex items-center justify-center text-muted-foreground hover:text-foreground active:scale-95 transition"><Undo2 className="w-4 h-4" /></button>
+                        className="flex-1 h-11 rounded-full bg-muted/60 flex items-center justify-center text-muted-foreground hover:text-foreground active:scale-95 transition"><Undo2 className="w-4 h-4" /></button>
                       <button type="button" aria-label={`Move ${item.name} to trash`} title="Move to trash"
                         onClick={() => trashItem(item)}
-                        className="flex-1 h-9 rounded-full bg-red-500/10 flex items-center justify-center text-red-500 active:scale-95 transition"><Trash2 className="w-4 h-4" /></button>
+                        className="flex-1 h-11 rounded-full bg-red-500/10 flex items-center justify-center text-red-500 active:scale-95 transition"><Trash2 className="w-4 h-4" /></button>
                     </div>
                   </div>
                 </div>

@@ -7,6 +7,7 @@ interface DialogState {
   body?: string;
   placeholder?: string;
   confirmLabel?: string;
+  destructive?: boolean;
   resolve: (v: any) => void;
 }
 interface ToastState {
@@ -14,7 +15,7 @@ interface ToastState {
   dialog: DialogState | null;
   toast: (text: string, kind?: Toast['kind']) => void;
   dismiss: (id: number) => void;
-  confirmDialog: (title: string, body?: string, confirmLabel?: string) => Promise<boolean>;
+  confirmDialog: (title: string, body?: string, confirmLabel?: string, destructive?: boolean) => Promise<boolean>;
   promptDialog: (title: string, placeholder?: string) => Promise<string | null>;
   closeDialog: (value: any) => void;
 }
@@ -29,12 +30,12 @@ export const useToastStore = create<ToastState>((set, get) => ({
     setTimeout(() => get().dismiss(id), 4200);
   },
   dismiss: (id) => set(s => ({ toasts: s.toasts.filter(t => t.id !== id) })),
-  confirmDialog: (title, body, confirmLabel = 'Confirm') =>
+  confirmDialog: (title, body, confirmLabel = 'Confirm', destructive) =>
     new Promise<boolean>((resolve) => {
       // Never leave a replaced dialog's promise hanging forever.
       const prev = get().dialog;
       if (prev) prev.resolve(prev.kind === 'confirm' ? false : null);
-      set({ dialog: { kind: 'confirm', title, body, confirmLabel, resolve } });
+      set({ dialog: { kind: 'confirm', title, body, confirmLabel, destructive: destructive ?? /delete|trash|empty|disconnect|remove/i.test(`${title} ${confirmLabel}`), resolve } });
     }),
   promptDialog: (title, placeholder) =>
     new Promise<string | null>((resolve) => {
@@ -50,7 +51,7 @@ export const useToastStore = create<ToastState>((set, get) => ({
 }));
 
 export const toast = (text: string, kind?: Toast['kind']) => useToastStore.getState().toast(text, kind);
-export const confirmDialog = (title: string, body?: string, confirmLabel?: string) =>
-  useToastStore.getState().confirmDialog(title, body, confirmLabel);
+export const confirmDialog = (title: string, body?: string, confirmLabel?: string, destructive?: boolean) =>
+  useToastStore.getState().confirmDialog(title, body, confirmLabel, destructive);
 export const promptDialog = (title: string, placeholder?: string) =>
   useToastStore.getState().promptDialog(title, placeholder);

@@ -45,7 +45,7 @@
     --card-border: #e3e8f8;
     
     --muted: #eef1fb;
-    --muted-foreground: #6b7699;
+    --muted-foreground: #525e85;
     
     --primary: #4f46e5;
     --primary-foreground: #fafafa;
@@ -67,7 +67,7 @@
     --card-border: #27272a;
     
     --muted: #27272a;
-    --muted-foreground: #a1a1aa;
+    --muted-foreground: #b8b8c0;
     
     --primary: #fafafa;
     --primary-foreground: #18181b;
@@ -179,6 +179,22 @@ button, a, [role="button"] { -webkit-tap-highlight-color: transparent; }
 .mi-skeleton { position: relative; overflow: hidden; }
 .mi-skeleton::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 20%, rgba(255,255,255,.45) 50%, transparent 80%); animation: mi-shimmer 1.4s ease-in-out infinite; }
 .dark .mi-skeleton::after { background: linear-gradient(100deg, transparent 20%, rgba(255,255,255,.08) 50%, transparent 80%); }
+/* 44px minimum tap target (Apple HIG) without changing visual size:
+   an invisible centred hit area extends small icon buttons/chips.
+   Inside the utilities layer so .absolute/.fixed still win over it. */
+@layer utilities {
+  .tap44 { position: relative; }
+  .tap44::after { content: ''; position: absolute; left: 50%; top: 50%;
+    width: max(100%, 44px); height: max(100%, 44px);
+    transform: translate(-50%, -50%); }
+  /* Immediate press dip for long-pressable cards (feedback on press,
+     not after the 500ms select timer fires). */
+  .press-dip { transition: transform .16s cubic-bezier(.2,.9,.3,1.2), box-shadow .16s ease; }
+  .press-dip.is-pressing { transform: scale(.965); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .press-dip, .press-dip.is-pressing { transition: none; transform: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: .01ms !important; animation-iteration-count: 1 !important;

@@ -20,7 +20,7 @@ export function Toasts() {
                 : t.kind === 'error' ? <AlertTriangle className="w-5 h-5 text-red-500 shrink-0" />
                 : <Info className="w-5 h-5 text-blue-500 shrink-0" />}
               <p className="flex-1 text-sm font-semibold text-foreground leading-snug">{t.text}</p>
-              <button aria-label="Dismiss" onClick={() => dismiss(t.id)} className="text-muted-foreground shrink-0"><X className="w-4 h-4" /></button>
+              <button aria-label="Dismiss" onClick={() => dismiss(t.id)} className="tap44 text-muted-foreground shrink-0 -m-1 p-1"><X className="w-4 h-4" /></button>
             </motion.div>
           ))}
         </AnimatePresence>
@@ -33,7 +33,10 @@ export function Toasts() {
             onClick={() => { closeDialog(dialog.kind === 'confirm' ? false : null); setInput(''); }}>
             <motion.div initial={{ y: 40, scale: 0.97 }} animate={{ y: 0, scale: 1 }} exit={{ y: 24, opacity: 0 }}
               transition={{ type: 'spring', stiffness: 340, damping: 30 }}
+              drag="y" dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.55 }}
+              onDragEnd={(_, info) => { if (info.offset.y > 80 || info.velocity.y > 500) { closeDialog(dialog.kind === 'confirm' ? false : null); setInput(''); } }}
               className="glass-strong rounded-[1.75rem] p-6 w-full max-w-sm shadow-2xl" onClick={e => e.stopPropagation()}>
+              <div aria-hidden className="mx-auto -mt-2 mb-3 h-1.5 w-10 rounded-full bg-foreground/20 sm:hidden" />
               <h3 className="text-base font-extrabold text-foreground leading-snug break-words">{dialog.title}</h3>
               {dialog.body && <p className="text-sm text-muted-foreground mt-1.5 font-medium">{dialog.body}</p>}
               {dialog.kind === 'prompt' && (
@@ -46,7 +49,7 @@ export function Toasts() {
                 <button onClick={() => { closeDialog(dialog.kind === 'confirm' ? false : null); setInput(''); }}
                   className="flex-1 h-11 rounded-full glass text-sm font-bold text-foreground">Cancel</button>
                 <button onClick={() => { closeDialog(dialog.kind === 'confirm' ? true : (input.trim() || null)); setInput(''); }}
-                  className="flex-1 h-11 rounded-full bg-gradient-to-r from-blue-600 to-violet-600 text-white text-sm font-bold shadow-lg shadow-indigo-500/25">
+                  className={`flex-1 h-11 rounded-full text-white text-sm font-bold shadow-lg ${dialog.destructive ? 'bg-gradient-to-r from-red-500 to-red-600 shadow-red-500/25' : 'bg-gradient-to-r from-blue-600 to-violet-600 shadow-indigo-500/25'}`}>
                   {dialog.confirmLabel || 'Confirm'}
                 </button>
               </div>

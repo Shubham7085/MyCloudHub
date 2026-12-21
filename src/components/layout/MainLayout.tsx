@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Outlet, useNavigate, NavLink } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
 import { Plus, Home, Folder, BarChart3, User, CloudUpload } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { useDriveStore } from '../../store/driveStore';
@@ -48,17 +48,16 @@ export function MainLayout() {
         <Topbar setSidebarOpen={setSidebarOpen} />
         
         <main className="flex-1 overflow-y-auto p-4 pb-28 md:p-6 lg:p-8 custom-scrollbar">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={window.location.pathname}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 30 }}
-            >
-              <Outlet />
-            </motion.div>
-          </AnimatePresence>
+          {/* No wait-mode: the new page enters immediately on tap instead
+              of waiting for the old page to fade out first. */}
+          <motion.div
+            key={window.location.pathname}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 34, mass: 0.7 }}
+          >
+            <Outlet />
+          </motion.div>
         </main>
         <Toasts />
         
@@ -70,7 +69,7 @@ export function MainLayout() {
               { icon: Home, label: 'Home', path: '/' },
               { icon: Folder, label: 'Files', path: '/files' },
             ].map(item => (
-              <NavLink key={item.path} to={item.path} className={({ isActive }) => `mi-nav flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${isActive ? 'mi-active text-blue-600' : 'text-muted-foreground'}`}>
+              <NavLink key={item.path} to={item.path} className={({ isActive }) => `mi-nav flex flex-col items-center gap-0.5 py-1 text-xs font-semibold ${isActive ? 'mi-active text-blue-600' : 'text-muted-foreground'}`}>
                 <item.icon className="w-6 h-6" />{item.label}<span className="mi-dot" />
               </NavLink>
             ))}
@@ -79,13 +78,13 @@ export function MainLayout() {
                 className="-mt-9 h-14 w-14 rounded-full bg-gradient-to-br from-blue-500 via-indigo-600 to-violet-600 text-white shadow-xl shadow-indigo-500/50 ring-1 ring-white/50 flex items-center justify-center active:scale-90 transition-transform border-4 border-white/70 dark:border-white/20">
                 <Plus className="w-7 h-7" />
               </button>
-              <span className="text-[11px] font-semibold text-muted-foreground mt-0.5">Upload</span>
+              <span className="text-xs font-semibold text-muted-foreground mt-0.5">Upload</span>
             </div>
             {[
               { icon: BarChart3, label: 'Analytics', path: '/analytics' },
               { icon: User, label: 'Profile', path: '/profile' },
             ].map(item => (
-              <NavLink key={item.path} to={item.path} className={({ isActive }) => `mi-nav flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold ${isActive ? 'mi-active text-blue-600' : 'text-muted-foreground'}`}>
+              <NavLink key={item.path} to={item.path} className={({ isActive }) => `mi-nav flex flex-col items-center gap-0.5 py-1 text-xs font-semibold ${isActive ? 'mi-active text-blue-600' : 'text-muted-foreground'}`}>
                 <item.icon className="w-6 h-6" />{item.label}<span className="mi-dot" />
               </NavLink>
             ))}

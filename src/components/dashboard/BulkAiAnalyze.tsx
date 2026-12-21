@@ -102,7 +102,7 @@ export function BulkAiAnalyze({ onTagged }: { onTagged?: (file: SmartFile, capti
             {phase === 'running' ? `${done}/${total} photos done${skipped ? ` · ${skipped} already tagged, skipped` : ''}${failed ? ` · ${failed} fail` : ''}`
               : untagged === null ? 'Tag all older photos at once; already-tagged photos are skipped.'
               : untagged === 0 ? 'All photos already have AI tags.'
-              : `${untagged} photos do not have AI tags yet.`}
+              : `${untagged} ${untagged === 1 ? 'photo does' : 'photos do'} not have AI tags yet.`}
           </p>
         </div>
         {phase === 'running' ? (

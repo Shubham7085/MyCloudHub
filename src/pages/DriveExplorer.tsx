@@ -33,7 +33,8 @@ interface Breadcrumb {
 }
 
 import { FileActionModal } from '../components/dashboard/FileActionModal';
-import { formatSize, formatDate, getFileIcon, isFolder, directThumbUrl, isPreviewableFile } from '../lib/fileUtils';
+import { formatSize, formatDate, getFileIcon, isFolder, directThumbUrl, isPreviewableFile, countLabel } from '../lib/fileUtils';
+import { haptic } from '../lib/haptics';
 import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FilePreviewModal';
 import { FileListItem } from '../components/dashboard/FileListItem';
 
@@ -70,6 +71,8 @@ export function DriveExplorer() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const folderInputRef = useRef<HTMLInputElement>(null);
   const toggleSelect = (id: string) => setSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const [pressingId, setPressingId] = useState('');
+  const gridTimer = useRef<any>(null); const gridLongFired = useRef(false);
   const [fileFilters, setFileFilters] = useState<FileFilterState>(defaultFilters);
   const displayFiles = useMemo(() => {
     const folders = files.filter(f => isFolder(f.mimeType));
@@ -421,7 +424,7 @@ export function DriveExplorer() {
                 variant="ghost" 
                 size="sm" 
                 onClick={() => { setViewMode('grid'); usePrefsStore.getState().setPrefs({ viewMode: 'grid' }); }} 
-                className={`h-8 w-8 p-0 ${viewMode === 'grid' ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                className={`tap44 h-9 w-9 p-0 ${viewMode === 'grid' ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 <LayoutGrid className="w-4 h-4" />
               </Button>
@@ -429,7 +432,7 @@ export function DriveExplorer() {
                 variant="ghost" 
                 size="sm" 
                 onClick={() => { setViewMode('list'); usePrefsStore.getState().setPrefs({ viewMode: 'list' }); }}
-                className={`h-8 w-8 p-0 ${viewMode === 'list' ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                className={`tap44 h-9 w-9 p-0 ${viewMode === 'list' ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 <ListIcon className="w-4 h-4" />
               </Button>
@@ -442,16 +445,16 @@ export function DriveExplorer() {
       <div className="flex flex-wrap items-center gap-2 mb-3 pb-1">
         {([['name','Name'],['date','Date'],['size','Size']] as const).map(([k,label]) => (
           <button key={k} onClick={() => handleSortChange(k)}
-            className={`shrink-0 flex items-center gap-1 px-3.5 h-9 rounded-full text-xs font-bold transition-all active:scale-95 ${sortBy === k ? 'bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-md shadow-indigo-500/30' : 'glass text-muted-foreground'}`}>
+            className={`tap44 shrink-0 flex items-center gap-1 px-3.5 h-10 rounded-full text-xs font-bold transition-all active:scale-95 ${sortBy === k ? 'bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-md shadow-indigo-500/30' : 'glass text-muted-foreground'}`}>
             {label} {sortBy === k && <ArrowUpDown className="w-3 h-3" />}
           </button>
         ))}
-        <span className="text-[11px] text-muted-foreground font-medium ml-1 shrink-0">{displayFiles.length} items</span>
-        <button onClick={() => setSelected(selected.size === displayFiles.length ? new Set() : new Set(displayFiles.map(f=>f.id)))}
-          className="shrink-0 px-3.5 h-9 rounded-full text-xs font-bold glass text-muted-foreground active:scale-95 transition">
+        <span className="text-xs text-muted-foreground font-medium ml-1 shrink-0">{countLabel(displayFiles.length, 'item')}</span>
+        <button onClick={() => { const all = selected.size === displayFiles.length; if (!all) haptic(15); setSelected(all ? new Set() : new Set(displayFiles.map(f=>f.id))); }}
+          className="tap44 shrink-0 px-3.5 h-10 rounded-full text-xs font-bold glass text-muted-foreground active:scale-95 transition">
           {selected.size === displayFiles.length && displayFiles.length ? 'Clear all' : 'Select all'}
         </button>
-        <span className="text-[11px] text-muted-foreground shrink-0 hidden sm:inline">Long-press a file to select</span>
+        <span className="text-xs text-muted-foreground shrink-0 hidden sm:inline">Long-press a file to select</span>
       </div>
       {selected.size > 0 && (
         <div className="flex items-center gap-2 mb-3 overflow-x-auto pb-1">
@@ -465,9 +468,9 @@ export function DriveExplorer() {
             toast('Starred selected files.', 'success');
           }}>Star</Button>
           <Button size="sm" variant="destructive" onClick={async () => {
-            if (!(await confirmDialog(`Move ${selected.size} items to trash?`, 'You can restore them from Trash within 30 days.', 'Move to trash'))) return;
+            if (!(await confirmDialog(`Move ${countLabel(selected.size, 'item')} to trash?`, 'You can restore them from Trash within 30 days.', 'Move to trash'))) return;
             const r = await fetch(`/api/drives/${driveId}/files/batch-delete`, { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ fileIds: [...selected] }) });
-            if (r.ok) { setFiles(prev => prev.filter(f => !selected.has(f.id))); setSelected(new Set()); toast('Moved to trash. Restore within 30 days.', 'success'); }
+            if (r.ok) { setFiles(prev => prev.filter(f => !selected.has(f.id))); setSelected(new Set()); haptic([12, 40, 12]); toast('Moved to trash. Restore within 30 days.', 'success'); }
             else toast('Delete failed. Please try again.', 'error');
           }}>Delete</Button>
           <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Cancel</Button>
@@ -525,8 +528,12 @@ export function DriveExplorer() {
               displayFiles.map(file => (
                 <div 
                   key={file.id}
-                  className={`group relative flex min-w-0 flex-col glass rounded-[1.4rem] overflow-hidden cursor-pointer active:scale-[0.98] transition-all duration-200 select-none ${selected.has(file.id) ? 'ring-2 ring-violet-500' : ''}`}
-                  onClick={() => handleFileClick(file)}
+                  className={`press-dip group relative flex min-w-0 flex-col glass rounded-[1.4rem] overflow-hidden cursor-pointer select-none ${pressingId === file.id ? 'is-pressing' : ''} ${selected.has(file.id) ? 'ring-2 ring-violet-500' : ''}`}
+                  onClick={() => { if (gridLongFired.current) { gridLongFired.current = false; return; } handleFileClick(file); }}
+                  onPointerDown={() => { setPressingId(file.id); gridLongFired.current = false; gridTimer.current = setTimeout(() => { gridLongFired.current = true; haptic(30); toggleSelect(file.id); }, 500); }}
+                  onPointerUp={() => { setPressingId(''); clearTimeout(gridTimer.current); }}
+                  onPointerLeave={() => { setPressingId(''); clearTimeout(gridTimer.current); }}
+                  onPointerCancel={() => { setPressingId(''); clearTimeout(gridTimer.current); }}
                   onContextMenu={(e) => { e.preventDefault(); toggleSelect(file.id); }}
                 >
                   {selected.size > 0 && <span className={`absolute z-10 m-2 w-6 h-6 rounded-full border-2 flex items-center justify-center text-xs ${selected.has(file.id) ? 'bg-violet-600 border-violet-600 text-white' : 'border-white/70 bg-black/20 text-transparent'}`}>✓</span>}
@@ -547,7 +554,7 @@ export function DriveExplorer() {
                   <div className="p-3">
                     <div className="flex items-start justify-between gap-2 mb-1">
                       <p className="font-bold text-[13px] leading-snug break-all line-clamp-2 text-foreground flex-1" title={file.name}>{file.name}</p>
-                      <Button variant="ghost" size="icon" aria-label={`Actions for ${file.name}`} className="w-9 h-9 shrink-0 -mt-1.5 -mr-1.5 rounded-full" onClick={(e) => { e.stopPropagation(); setSelectedActionFile(file); }}>
+                      <Button variant="ghost" size="icon" aria-label={`Actions for ${file.name}`} className="tap44 w-9 h-9 shrink-0 -mt-1.5 -mr-1.5 rounded-full" onClick={(e) => { e.stopPropagation(); setSelectedActionFile(file); }}>
                         <MoreVertical className="w-4 h-4" />
                       </Button>
                     </div>

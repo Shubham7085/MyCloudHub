@@ -3,10 +3,11 @@ import { X as CloseIcon, ExternalLink, File as FileIcon, ArrowLeft, ChevronLeft,
 import { addToVault } from '../../lib/vault';
 import { toast, confirmDialog, promptDialog } from '../../store/toastStore';
 import { downloadWithNotification } from '../../lib/download';
-import { useEffect, useRef, useState, useCallback, type TouchEvent as ReactTouchEvent } from 'react';
+import { useEffect, useRef, useState, useCallback, type TouchEvent as ReactTouchEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { Button } from '../ui/Button';
 import { needsThumbPreview, driveThumbUrl, directThumbUrl, formatSize, formatDate } from '../../lib/fileUtils';
 import { useDriveStore } from '../../store/driveStore';
+import { haptic } from '../../lib/haptics';
 
 export interface PreviewableFile {
   id: string; name: string; mimeType?: string; size?: string;
@@ -75,7 +76,7 @@ function AudioPlayer({ file, src, hasPrev, hasNext, onPrev, onNext }: {
       <div className="flex justify-between text-xs text-white/70 font-mono"><span>{fmtTime(time)}</span><span>-{fmtTime(Math.max(0, duration - time))} · {fmtTime(duration)}</span></div>
       <div className="mt-4 flex items-center justify-center gap-3">
         <button type="button" aria-label="Shuffle" aria-pressed={shuffle} onClick={() => setShuffle(v => !v)}
-          className={`w-10 h-10 rounded-full flex items-center justify-center active:scale-95 transition ${shuffle ? 'bg-violet-500 text-white' : 'bg-white/10 text-white/80'}`}><Shuffle className="w-4.5 h-4.5" /></button>
+          className={`tap44 w-10 h-10 rounded-full flex items-center justify-center active:scale-95 transition ${shuffle ? 'bg-violet-500 text-white' : 'bg-white/10 text-white/80'}`}><Shuffle className="w-4.5 h-4.5" /></button>
         <button type="button" aria-label="Previous track" disabled={!hasPrev} onClick={onPrev}
           className="w-12 h-12 rounded-full bg-white/10 flex items-center justify-center active:scale-95 transition disabled:opacity-30"><SkipBack className="w-6 h-6" /></button>
         <button type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={toggle}
@@ -85,15 +86,15 @@ function AudioPlayer({ file, src, hasPrev, hasNext, onPrev, onNext }: {
         <button type="button" aria-label="Next track" disabled={!hasNext} onClick={() => onNext(shuffle)}
           className="w-12 h-12 rounded-full bg-white/10 flex items-center justify-center active:scale-95 transition disabled:opacity-30"><SkipForward className="w-6 h-6" /></button>
         <button type="button" aria-label="Repeat" aria-pressed={repeat} onClick={() => setRepeat(v => !v)}
-          className={`w-10 h-10 rounded-full flex items-center justify-center active:scale-95 transition ${repeat ? 'bg-violet-500 text-white' : 'bg-white/10 text-white/80'}`}><Repeat className="w-4.5 h-4.5" /></button>
+          className={`tap44 w-10 h-10 rounded-full flex items-center justify-center active:scale-95 transition ${repeat ? 'bg-violet-500 text-white' : 'bg-white/10 text-white/80'}`}><Repeat className="w-4.5 h-4.5" /></button>
       </div>
       <div className="mt-4 flex items-center justify-center gap-1.5" aria-label="Playback speed">
         {SPEEDS.map(v => (
           <button key={v} type="button" onClick={() => setSpeed(v)} aria-pressed={speed === v}
-            className={`px-2.5 py-1.5 rounded-full text-xs font-bold active:scale-95 transition ${speed === v ? 'bg-white text-black' : 'bg-white/10 text-white/80'}`}>{v}×</button>
+            className={`tap44 px-3 py-2 rounded-full text-xs font-bold active:scale-95 transition ${speed === v ? 'bg-white text-black' : 'bg-white/10 text-white/80'}`}>{v}×</button>
         ))}
       </div>
-      <p className="text-white/50 text-[11px] text-center mt-3">Next/previous jumps between audio files in this list.</p>
+      <p className="text-white/50 text-xs text-center mt-3">Next/previous jumps between audio files in this list.</p>
     </div>
   );
 }
@@ -206,11 +207,25 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   }, []);
   const touchRef = useRef<{ x: number; y: number; dist: number } | null>(null);
   const lastTapRef = useRef(0);
+  // Finger-follow swipe + zoom pan (Apple Photos feel): the photo tracks
+  // the finger 1:1, rubber-bands at the first/last item, and a flick's
+  // momentum carries to the next item.
+  const [dragX, setDragX] = useState(0);
+  const [dragAnim, setDragAnim] = useState(false);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [zoomAnim, setZoomAnim] = useState(false);
+  const gestureRef = useRef<any>(null);
+  const movedAtRef = useRef(0);
+  const clampPan = useCallback((pt: { x: number; y: number }, z: number) => {
+    const maxX = (window.innerWidth * (z - 1)) / 2 + 40;
+    const maxY = (window.innerHeight * (z - 1)) / 2 + 40;
+    return { x: Math.min(maxX, Math.max(-maxX, pt.x)), y: Math.min(maxY, Math.max(-maxY, pt.y)) };
+  }, []);
 
   useEffect(() => {
     if (!file) return;
     const i = list.findIndex(f => f.id === file.id && f.driveId === file.driveId);
-    setIndex(i >= 0 ? i : 0); setZoom(1);
+    setIndex(i >= 0 ? i : 0); setZoom(1); setPan({ x: 0, y: 0 }); setDragX(0);
     // Fresh viewer state for every open/file: a previously deleted,
     // failed-to-load, HD or renamed file must not leak into this session.
     setRemoved({}); setFailed({}); setHd({}); setLoaded({});
@@ -229,7 +244,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   }, [!!file]);
 
   const go = useCallback((dir: number) => {
-    setZoom(1);
+    setZoom(1); setPan({ x: 0, y: 0 }); setDragX(0); setDragAnim(false);
     setIndex(i => Math.min(list.length - 1, Math.max(0, i + dir)));
   }, [list.length]);
 
@@ -292,27 +307,96 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   const blurSrc = thumbSrcOf(current, 400);
 
   const onTouchStart = (e: ReactTouchEvent) => {
+    setDragAnim(false); setZoomAnim(false);
     if (e.touches.length === 2) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX, dy = e.touches[0].clientY - e.touches[1].clientY;
-      touchRef.current = { x: 0, y: 0, dist: Math.hypot(dx, dy) };
-    } else touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, dist: 0 };
+      const [a, b] = [e.touches[0], e.touches[1]];
+      gestureRef.current = {
+        mode: 'pinch', dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+        zoom, pan: { ...pan },
+        mid: { x: (a.clientX + b.clientX) / 2 - window.innerWidth / 2, y: (a.clientY + b.clientY) / 2 - window.innerHeight / 2 },
+      };
+      touchRef.current = null;
+      return;
+    }
+    const t0 = e.touches[0];
+    // Do not hijack the video seek bar (bottom strip of the video).
+    const vid = (e.target as HTMLElement).closest?.('video') as HTMLVideoElement | null;
+    if (vid && t0.clientY > vid.getBoundingClientRect().bottom - 64) { gestureRef.current = null; return; }
+    gestureRef.current = {
+      mode: zoom > 1.05 ? 'pan' : 'swipe',
+      x: t0.clientX, y: t0.clientY, lastX: t0.clientX, lastT: performance.now(), vel: 0,
+      pan: { ...pan }, moved: false,
+    };
+    touchRef.current = { x: t0.clientX, y: t0.clientY, dist: 0 };
   };
   const onTouchMove = (e: ReactTouchEvent) => {
-    if (e.touches.length === 2 && touchRef.current?.dist) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX, dy = e.touches[0].clientY - e.touches[1].clientY;
-      setZoom(Math.min(4, Math.max(1, Math.hypot(dx, dy) / touchRef.current.dist)));
+    const g = gestureRef.current;
+    if (!g) return;
+    if (g.mode === 'pinch' && e.touches.length === 2) {
+      const [a, b] = [e.touches[0], e.touches[1]];
+      const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      const z = Math.min(4, Math.max(1, g.zoom * (dist / Math.max(1, g.dist))));
+      // Keep the content under the pinch midpoint fixed while zooming.
+      const ratio = z / g.zoom;
+      setZoom(z);
+      setPan(z <= 1.01 ? { x: 0, y: 0 } : clampPan({
+        x: g.mid.x - (g.mid.x - g.pan.x) * ratio,
+        y: g.mid.y - (g.mid.y - g.pan.y) * ratio,
+      }, z));
+      movedAtRef.current = Date.now();
+      return;
     }
+    if (e.touches.length !== 1) return;
+    const t0 = e.touches[0];
+    const dx = t0.clientX - g.x, dy = t0.clientY - g.y;
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) { g.moved = true; movedAtRef.current = Date.now(); }
+    if (g.mode === 'pan') {
+      setPan(clampPan({ x: g.pan.x + dx, y: g.pan.y + dy }, zoom));
+      return;
+    }
+    if (Math.abs(dx) < Math.abs(dy) * 0.8) return; // vertical intent: not a swipe
+    const now = performance.now();
+    if (now > g.lastT) g.vel = (t0.clientX - g.lastX) / (now - g.lastT); // px per ms
+    g.lastX = t0.clientX; g.lastT = now;
+    const atEdge = (index <= 0 && dx > 0) || (index >= list.length - 1 && dx < 0);
+    setDragX(atEdge ? dx * 0.35 : dx); // rubber-band resistance at the ends
   };
   const onTouchEnd = (e: ReactTouchEvent) => {
-    const t = touchRef.current; touchRef.current = null;
-    if (!t || zoom > 1.05) return;
-    const dx = e.changedTouches[0].clientX - t.x, dy = e.changedTouches[0].clientY - t.y;
-    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) go(dx < 0 ? 1 : -1);
+    const g = gestureRef.current; gestureRef.current = null; touchRef.current = null;
+    if (!g) return;
+    if (g.mode === 'pinch') {
+      if (zoom < 1.08) { setZoomAnim(true); setZoom(1); setPan({ x: 0, y: 0 }); }
+      return;
+    }
+    if (g.mode === 'pan') return;
+    const dx = dragX;
+    const flick = Math.abs(g.vel) > 0.45 && Math.abs(dx) > 24;
+    const dir = dx < 0 ? 1 : -1;
+    const canGo = dir > 0 ? index < list.length - 1 : index > 0;
+    setDragAnim(true);
+    if (canGo && (Math.abs(dx) > 64 || flick)) {
+      // Momentum: slide the current item out, then switch.
+      setDragX(dir > 0 ? -window.innerWidth : window.innerWidth);
+      window.setTimeout(() => go(dir), 210);
+    } else {
+      setDragX(0); // spring back
+    }
   };
-  const onTap = () => {
+  const onTap = (e: ReactMouseEvent) => {
+    if (Date.now() - movedAtRef.current < 250) return; // was a drag, not a tap
     const now = Date.now();
-    if (now - lastTapRef.current < 300) setZoom(z => (z > 1 ? 1 : 2.5));
-    lastTapRef.current = now;
+    if (now - lastTapRef.current < 300) {
+      setZoomAnim(true);
+      if (zoom > 1.05) { setZoom(1); setPan({ x: 0, y: 0 }); }
+      else {
+        // Zoom into the exact point tapped, like Apple Photos.
+        const z = 2.5;
+        const cx = e.clientX - window.innerWidth / 2, cy = e.clientY - window.innerHeight / 2;
+        setZoom(z);
+        setPan(clampPan({ x: cx * (1 - z), y: cy * (1 - z) }, z));
+      }
+      lastTapRef.current = 0;
+    } else lastTapRef.current = now;
   };
 
   const keyOf = (f: PreviewableFile) => `${f.driveId}-${f.id}`;
@@ -334,7 +418,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
     try {
       const r = await fetch(`/api/drives/${current.driveId}/files/${current.id}`, { method: 'DELETE', credentials: 'include' });
       if (!r.ok) throw new Error('Delete failed');
-      toast('Moved to trash. Restore it from Trash within 30 days.', 'success');
+      haptic([12, 40, 12]); toast('Moved to trash. Restore it from Trash within 30 days.', 'success');
       const wasLast = list.length <= 1;
       setRemoved(m => ({ ...m, [keyOf(current)]: true }));
       setIndex(i => Math.max(0, Math.min(i, list.length - 2)));
@@ -382,7 +466,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[100] bg-black/95 select-none" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+      <div className="fixed inset-0 z-[100] bg-black/95 select-none touch-none" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
         <div className="absolute top-0 left-0 right-0 z-20 flex items-center justify-between gap-2 p-3 bg-gradient-to-b from-black/70 to-transparent">
           <Button variant="ghost" className="text-white hover:bg-white/20 gap-1.5 h-10 pl-2.5 pr-3.5 rounded-full bg-white/10" onClick={handleClose} aria-label="Back">
             <ArrowLeft className="w-5 h-5" /> Back
@@ -412,9 +496,23 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
           </div>
         </div>
 
-        <div className="absolute inset-0 flex items-center justify-center overflow-hidden" onClick={onTap}>
+        <div className="absolute inset-0 overflow-hidden" onClick={onTap}>
+          {/* Neighbour peek while swiping (images only) */}
+          {dragX !== 0 && [index - 1, index + 1].map(i => {
+            const nf = list[i];
+            if (!nf || !nf.mimeType?.includes('image')) return null;
+            const base = i < index ? -window.innerWidth : window.innerWidth;
+            return (
+              <div key={nf.id} aria-hidden className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                style={{ transform: `translateX(${base + dragX}px)`, transition: dragAnim ? 'transform .24s cubic-bezier(.2,.9,.25,1)' : 'none' }}>
+                <img src={mediumSrcOf(nf)} alt="" draggable={false} referrerPolicy="no-referrer" className="max-w-full max-h-[86vh] object-contain opacity-90" />
+              </div>
+            );
+          })}
+          <div className="absolute inset-0 flex items-center justify-center"
+            style={{ transform: `translateX(${dragX}px)`, transition: dragAnim ? 'transform .24s cubic-bezier(.2,.9,.25,1)' : 'none' }}>
           {isImage ? (
-            <div key={current.id} className="relative flex items-center justify-center max-w-full max-h-[86vh]" style={{ transform: `scale(${zoom})` }}>
+            <div key={current.id} className="relative flex items-center justify-center max-w-full max-h-[86vh]" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transition: zoomAnim ? 'transform .32s cubic-bezier(.2,.9,.25,1.05)' : 'none' }}>
               {blurSrc && !loaded[current.id + (wantOriginal ? ':hd' : ':med')] && (
                 <img src={blurSrc} alt="" aria-hidden draggable={false} referrerPolicy="no-referrer"
                   className="max-w-full max-h-[86vh] object-contain blur-sm opacity-80" />
@@ -439,7 +537,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
                   {current.webViewLink && <button type="button" onClick={() => window.open(current.webViewLink, '_blank')}
                     className="rounded-full px-4 py-2 text-sm font-bold text-white bg-gradient-to-r from-blue-600 to-violet-600 active:scale-95 transition">Open in Google Drive</button>}
                 </div>
-                <p className="text-white/60 text-[11px] px-6 text-center">If Drive says “Unable to load”, this Google account may not be signed in in this browser — use Open in Google Drive or Download.</p>
+                <p className="text-white/60 text-xs px-6 text-center">If Drive says “Unable to load”, this Google account may not be signed in in this browser — use Open in Google Drive or Download.</p>
               </div>
             ) : (
             <div key={current.id + ':' + mode} className="relative flex flex-col items-center gap-3 max-w-full">
@@ -463,7 +561,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
                   ? (videoStalled[current.id] ? 'Video stuck? Try compatible player' : 'Not playing? Try compatible player')
                   : 'Still not playing? Try Drive player'}
               </button>
-              <p className="text-white/60 text-[11px] px-6 text-center">{mode === 'compat' ? 'Compatible player uses Google’s converted copy when available.' : 'Phone videos (HEVC) may need the compatible player.'}</p>
+              <p className="text-white/60 text-xs px-6 text-center">{mode === 'compat' ? 'Compatible player uses Google’s converted copy when available.' : 'Phone videos (HEVC) may need the compatible player.'}</p>
             </div>
             )
           ) : isAudio && streamUrlOf(current) ? (
@@ -482,7 +580,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
                 {current.webViewLink && <button type="button" onClick={() => window.open(current.webViewLink, '_blank')}
                   className="rounded-full px-4 py-2 text-sm font-bold text-white bg-gradient-to-r from-blue-600 to-violet-600 active:scale-95 transition">Open in Google Drive</button>}
               </div>
-              <p className="text-white/60 text-[11px] px-6 text-center">Word/Excel/PowerPoint preview uses Google Drive. If it stays blank, that Google account may not be signed in here — use Open in Google Drive or Download.</p>
+              <p className="text-white/60 text-xs px-6 text-center">Word/Excel/PowerPoint preview uses Google Drive. If it stays blank, that Google account may not be signed in here — use Open in Google Drive or Download.</p>
             </div>
           ) : (
             <div className="flex flex-col items-center gap-4 text-white/80 px-6 text-center">
@@ -490,20 +588,21 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
               {current.webViewLink && <Button variant="secondary" className="gap-2" onClick={() => window.open(current.webViewLink, '_blank')}><ExternalLink className="w-4 h-4" /> Open in Drive instead</Button>}
             </div>
           )}
+          </div>
         </div>
 
         {index > 0 && (
-          <button aria-label="Previous" onClick={() => go(-1)} className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center backdrop-blur"><ChevronLeft className="w-6 h-6" /></button>
+          <button aria-label="Previous" onClick={() => go(-1)} className="absolute left-2 top-1/2 -translate-y-1/2 z-20 tap44 w-11 h-11 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center backdrop-blur"><ChevronLeft className="w-6 h-6" /></button>
         )}
         {index < list.length - 1 && (
-          <button aria-label="Next" onClick={() => go(1)} className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center backdrop-blur"><ChevronRight className="w-6 h-6" /></button>
+          <button aria-label="Next" onClick={() => go(1)} className="absolute right-2 top-1/2 -translate-y-1/2 z-20 tap44 w-11 h-11 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center backdrop-blur"><ChevronRight className="w-6 h-6" /></button>
         )}
 
         <div className="absolute bottom-0 left-0 right-0 z-20 text-center text-white bg-gradient-to-t from-black/80 via-black/50 to-transparent px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <p className="font-medium truncate">{current.name}</p>
           <p className="text-sm opacity-75 mt-0.5">{formatSize(current.size)}{current.modifiedTime ? ` · ${formatDate(current.modifiedTime)}` : ''}</p>
           {(() => { const ai = current.aiCaption ? { caption: current.aiCaption, tags: current.aiTags || [] } : aiIndex[`${current.driveId}-${current.id}`];
-            return ai?.caption ? <p className="text-sm text-violet-200 mt-1.5 max-w-xl mx-auto line-clamp-2">✨ {ai.caption}{ai.tags?.length ? <span className="block text-[11px] opacity-75 mt-0.5">{ai.tags.slice(0,6).join(' · ')}</span> : null}</p> : null; })()}
+            return ai?.caption ? <p className="text-sm text-violet-200 mt-1.5 max-w-xl mx-auto line-clamp-2">✨ {ai.caption}{ai.tags?.length ? <span className="block text-xs opacity-75 mt-0.5">{ai.tags.slice(0,6).join(' · ')}</span> : null}</p> : null; })()}
           {current.driveId && (
             <div className="mt-3 flex items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()} onTouchEnd={(e) => e.stopPropagation()}>
               {[
@@ -516,7 +615,7 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
               ].map(a => (
                 <button key={a.label} type="button" aria-label={a.label} disabled={!!busy} onClick={a.fn}
                   className={`flex flex-col items-center gap-1 min-w-[60px] px-2 py-2 rounded-2xl bg-white/10 hover:bg-white/20 active:scale-95 transition disabled:opacity-50 ${a.cls}`}>
-                  {a.icon}<span className="text-[11px] font-semibold">{a.label}</span>
+                  {a.icon}<span className="text-xs font-semibold">{a.label}</span>
                 </button>
               ))}
             </div>

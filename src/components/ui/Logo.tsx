@@ -23,7 +23,7 @@ export function Logo({ size = 'md', tagline = false, className }: {
         </span>
       </span>
       {tagline && (
-        <span className="mt-2 flex items-center gap-3 text-[11px] sm:text-xs font-semibold tracking-[0.18em] uppercase text-[#16307a] dark:text-blue-200/80">
+        <span className="mt-2 flex items-center gap-3 text-xs sm:text-xs font-semibold tracking-[0.18em] uppercase text-[#16307a] dark:text-blue-200/80">
           <span className="h-px w-8 bg-gradient-to-r from-transparent to-blue-500" />
           Store · Sync · Access Anywhere
           <span className="h-px w-8 bg-gradient-to-r from-fuchsia-500 to-transparent" />

@@ -13,7 +13,7 @@ import { useAuthStore } from '../store/authStore';
 import { useDriveStore } from '../store/driveStore';
 import { useUploadStore } from '../store/uploadStore';
 import { useNavigate } from 'react-router-dom';
-import { getStorageCategory, getRecentFileType, isFolder, formatSize, StorageCategory, directThumbUrl, isPreviewableFile } from '../lib/fileUtils';
+import { getStorageCategory, getRecentFileType, isFolder, formatSize, StorageCategory, directThumbUrl, isPreviewableFile, countLabel } from '../lib/fileUtils';
 import { filterByCategory, findDuplicateGroups, SmartCategoryKey } from '../lib/smartFiles';
 import { getBackupSettings } from '../lib/autoBackup';
 import { Camera } from 'lucide-react';
@@ -177,24 +177,22 @@ export function Dashboard() {
           <div className="min-w-0 max-w-full overflow-hidden">
             <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-sm text-muted-foreground font-medium">Welcome <span className="align-middle">👋</span></motion.p>
             <motion.h1 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="text-[22px] leading-tight sm:text-4xl font-extrabold tracking-tight text-foreground break-words">{firstName}</motion.h1>
-            <p className="text-[12px] sm:text-sm text-muted-foreground mt-1 font-medium">{drives.length > 0 ? 'Your files are safe and synced.' : 'Connect a drive to get started.'}</p>
+            <p className="text-xs sm:text-sm text-muted-foreground mt-1 font-medium">{drives.length > 0 ? 'Your files are safe and synced.' : 'Connect a drive to get started.'}</p>
             {drives.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                <span className="glass rounded-full px-2 py-0.5 text-[10px] font-bold text-foreground/80 whitespace-nowrap">{totalFiles.toLocaleString('en-IN')} files</span>
-                <span className="glass rounded-full px-2 py-0.5 text-[10px] font-bold text-foreground/80 whitespace-nowrap">{drives.length} {drives.length === 1 ? 'drive' : 'drives'}</span>
-                {latestLabel && <span className="glass rounded-full px-2 py-0.5 text-[10px] font-bold text-foreground/80 whitespace-nowrap">Updated {latestLabel}</span>}
-              </div>
+              <p className="mt-2 inline-flex max-w-full items-center gap-1.5 glass rounded-full px-3 py-1.5 text-xs font-bold text-foreground/85 whitespace-nowrap overflow-hidden text-ellipsis">
+                {countLabel(totalFiles, 'file')} · {countLabel(drives.length, 'drive')}{latestLabel ? <span className="hidden min-[420px]:inline"> · Updated {latestLabel}</span> : null}
+              </p>
             )}
           </div>
           <button onClick={() => navigate('/analytics')} className="flex items-center gap-2 glass-strong rounded-[1.5rem] px-2.5 py-2.5 text-left w-full min-w-0 max-w-full overflow-hidden active:scale-[0.98] transition-transform" aria-label="Storage details">
             <span className="relative w-10 h-10 sm:w-12 sm:h-12 shrink-0">
               <svg viewBox="0 0 200 200" className="w-full h-full -rotate-90"><defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#2563eb" /><stop offset="100%" stopColor="#7c3aed" /></linearGradient></defs><circle cx="100" cy="100" r={R} fill="none" strokeWidth="22" className="stroke-muted" /><circle cx="100" cy="100" r={R} fill="none" stroke="url(#ringGrad)" strokeWidth="22" strokeLinecap="round" strokeDasharray={CIRC} strokeDashoffset={CIRC - (CIRC * Math.max(usedPct, totalUsed > 0 ? 2 : 0)) / 100} /></svg>
-              <span className="absolute inset-0 flex items-center justify-center text-[10px] font-extrabold text-foreground">{usedPct < 1 && usedPct > 0 ? usedPct.toFixed(2) : usedPct.toFixed(0)}%</span>
+              <span className="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-foreground">{usedPct < 1 && usedPct > 0 ? usedPct.toFixed(2) : usedPct.toFixed(0)}%</span>
             </span>
             <span className="min-w-0 flex-1 overflow-hidden">
-              <span className="block text-[12px] sm:text-[13px] font-extrabold text-foreground leading-tight whitespace-nowrap">{formatSize(totalUsed)} <span className="text-muted-foreground font-semibold">of {formatSize(totalCapacity)}</span></span>
-              <span className="block text-[10px] sm:text-[11px] text-blue-600 font-bold mt-0.5 whitespace-nowrap">{formatSize(Math.max(0, totalCapacity - totalUsed))} free · {drives.length} drives</span>
-              <span className="mt-1 flex flex-wrap gap-x-1.5 gap-y-0.5 max-w-full">{breakdown.map(b => <span key={b.label} className="flex items-center gap-1 text-[9px] leading-tight text-muted-foreground font-medium"><span className={`w-1.5 h-1.5 shrink-0 rounded-full ${b.dot}`} />{formatSize(b.size)} {b.label}</span>)}</span>
+              <span className="block text-[13px] sm:text-[15px] font-extrabold text-foreground leading-tight">{formatSize(totalUsed)} <span className="text-muted-foreground font-semibold">of {formatSize(totalCapacity)}</span></span>
+              <span className="block text-xs sm:text-[13px] text-blue-600 font-bold mt-0.5 leading-snug">{formatSize(Math.max(0, totalCapacity - totalUsed))} free</span>
+              <span className="mt-1 flex flex-wrap gap-x-1.5 gap-y-0.5 max-w-full">{breakdown.map(b => <span key={b.label} className="flex items-center gap-1 text-[11px] leading-tight text-muted-foreground font-medium"><span className={`w-1.5 h-1.5 shrink-0 rounded-full ${b.dot}`} />{formatSize(b.size)} {b.label}</span>)}</span>
             </span>
           </button>
           <div className="flex flex-wrap gap-2.5 w-full col-span-2">
@@ -212,7 +210,7 @@ export function Dashboard() {
         <span className="w-11 h-11 shrink-0 rounded-2xl bg-gradient-to-br from-blue-600 to-violet-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/25"><Camera className="w-5 h-5" /></span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-extrabold text-foreground">Auto photo backup {backup.enabled ? <span className="text-emerald-600">· On</span> : <span className="text-muted-foreground">· Off</span>}</span>
-          <span className="block text-[11px] text-muted-foreground font-medium mt-0.5 truncate">{backup.enabled ? `${backup.backedCount} backed up${backup.folderName ? ` from ${backup.folderName}` : ''} — runs while the app is open` : 'Back up new photos to Drive automatically while the app is open'}</span>
+          <span className="block text-xs text-muted-foreground font-medium mt-0.5 truncate">{backup.enabled ? `${backup.backedCount} backed up${backup.folderName ? ` from ${backup.folderName}` : ''} — runs while the app is open` : 'Back up new photos to Drive automatically while the app is open'}</span>
         </span>
         <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
       </button>
@@ -230,22 +228,22 @@ export function Dashboard() {
               <div className="flex items-center gap-2.5">
                 <div className={`relative w-9 h-9 sm:w-12 sm:h-12 shrink-0 rounded-2xl bg-gradient-to-br ${c.grad} shadow-md shadow-black/10 flex items-center justify-center text-white group-hover:scale-105 transition-transform`}>
                   <c.icon className="w-6 h-6" strokeWidth={1.9} />
-                  {!!c.badge && <span className="absolute -top-1.5 -right-1.5 bg-orange-500 text-white text-[11px] font-bold rounded-full min-w-6 h-6 px-1 flex items-center justify-center shadow">{c.badge}</span>}
+                  {!!c.badge && <span className="absolute -top-1.5 -right-1.5 bg-orange-500 text-white text-xs font-bold rounded-full min-w-6 h-6 px-1 flex items-center justify-center shadow">{c.badge}</span>}
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] sm:text-sm font-extrabold text-foreground leading-tight break-words">{c.label}</p>
-                  <p className="text-[11px] text-muted-foreground font-medium mt-0.5">{c.count.toLocaleString('en-IN')} files · {formatSize(c.size)}</p>
+                  <p className="text-xs text-muted-foreground font-medium mt-0.5">{countLabel(c.count, 'file')} · {formatSize(c.size)}</p>
                 </div>
                 <ChevronRight className="w-3.5 h-4 text-muted-foreground shrink-0 hidden min-[400px]:block" />
               </div>
               <div className="mt-3.5 h-1.5 rounded-full bg-muted overflow-hidden">
                 <div className={`h-full rounded-full bg-gradient-to-r ${c.grad} transition-all duration-700`} style={{ width: `${sharePct(c.size)}%` }} />
               </div>
-              <p className="mt-1.5 text-[10px] font-semibold text-muted-foreground">{categorizedTotal > 0 ? `${sharePct(c.size) >= 1 ? Math.round(sharePct(c.size)) : sharePct(c.size).toFixed(1)}% of categorized size` : 'No categorized files yet'}</p>
+              <p className="mt-1.5 text-xs font-semibold text-muted-foreground">{categorizedTotal > 0 ? `${sharePct(c.size) >= 1 ? Math.round(sharePct(c.size)) : sharePct(c.size).toFixed(1)}% of categorized size` : 'No categorized files yet'}</p>
             </motion.button>
           ))}
         </div>
-        <p className="text-[11px] text-muted-foreground mt-3">Counts based on your most recently modified files across connected drives.</p>
+        <p className="text-xs text-muted-foreground mt-3">Counts based on your most recently modified files across connected drives.</p>
       </section>
 
       {/* Connected Drives */}
@@ -263,9 +261,9 @@ export function Dashboard() {
                   <svg viewBox="0 0 87.3 78" className="w-6 h-6"><path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/><path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0 -1.2 4.5h27.5z" fill="#00ac47"/><path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l3.85-6.65c.8-1.4 1.2-2.95 1.2-4.5h-27.5l13.75 23.8c1.35-.8 2.5-1.9 3.3-3.3z" fill="#ea4335"/><path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/><path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/><path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 13.75 23.8h27.5c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/></svg>
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-baseline gap-2"><span className="text-sm font-extrabold text-foreground">{drive.provider === 'google' ? 'Google Drive' : 'Cloud Drive'}</span><span className="text-[11px] text-muted-foreground truncate">{drive.email}</span>{pct >= 90 && <span className="shrink-0 text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 px-2 py-0.5 rounded-full">⚠ {Math.round(pct)}% full</span>}</span>
+                  <span className="flex items-baseline gap-2"><span className="text-sm font-extrabold text-foreground">{drive.provider === 'google' ? 'Google Drive' : 'Cloud Drive'}</span><span className="text-xs text-muted-foreground truncate">{drive.email}</span>{pct >= 90 && <span className="shrink-0 text-xs font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 px-2 py-0.5 rounded-full">⚠ {Math.round(pct)}% full</span>}</span>
                   <span className="mt-1.5 block h-1.5 rounded-full bg-muted overflow-hidden"><span className={`block h-full rounded-full ${pct >= 90 ? 'bg-gradient-to-r from-amber-500 to-red-500' : 'bg-gradient-to-r from-blue-600 to-violet-600'}`} style={{ width: `${Math.max(pct, drive.used_space > 0 ? 1.5 : 0)}%` }} /></span>
-                  <span className="mt-1 block text-[11px] font-medium text-muted-foreground">{formatSize(drive.used_space)} of {formatSize(drive.total_space)} · <span className="text-emerald-600 font-bold">{formatSize(Math.max(0, drive.total_space - drive.used_space))} free</span></span>
+                  <span className="mt-1 block text-xs font-medium text-muted-foreground">{formatSize(drive.used_space)} of {formatSize(drive.total_space)} · <span className="text-emerald-600 font-bold">{formatSize(Math.max(0, drive.total_space - drive.used_space))} free</span></span>
                 </span>
                 <ChevronRight className="w-3.5 h-4 text-muted-foreground shrink-0 hidden min-[400px]:block" />
               </button>
@@ -274,7 +272,7 @@ export function Dashboard() {
           {drives.length < 5 && (
             <button onClick={handleConnectDrive} className="w-full flex items-center gap-3.5 px-4 sm:px-5 py-4 text-left hover:bg-muted/40 transition-colors">
               <span className="w-11 h-11 shrink-0 rounded-2xl border-2 border-dashed border-border flex items-center justify-center"><Plus className="w-5 h-5 text-indigo-600" /></span>
-              <span><span className="block text-sm font-extrabold text-foreground">Connect Drive</span><span className="block text-[11px] text-muted-foreground">Add Google Drive, OneDrive, or Dropbox</span></span>
+              <span><span className="block text-sm font-extrabold text-foreground">Connect Drive</span><span className="block text-xs text-muted-foreground">Add Google Drive, OneDrive, or Dropbox</span></span>
             </button>
           )}
         </div>
@@ -331,7 +329,7 @@ export function Dashboard() {
                 <button key={`${folder.driveId}-${folder.id}`} onClick={() => navigate(`/drives/${folder.driveId}`, { state: { initialFolder: { id: folder.id, name: folder.name } } })}
                   className="flex items-center gap-3 p-4 rounded-3xl glass hover:-translate-y-0.5 active:scale-[0.98] transition-all text-left">
                   <div className="p-2.5 rounded-2xl bg-blue-500/10 shrink-0"><Folder className="w-5 h-5 text-blue-600" /></div>
-                  <div className="min-w-0"><p className="text-sm font-bold text-foreground truncate">{folder.name}</p><p className="text-[11px] text-muted-foreground truncate">{folder.driveName}</p></div>
+                  <div className="min-w-0"><p className="text-sm font-bold text-foreground truncate">{folder.name}</p><p className="text-xs text-muted-foreground truncate">{folder.driveName}</p></div>
                 </button>
               ))}
             </div>

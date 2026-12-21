@@ -76,7 +76,7 @@ export function Topbar({ setSidebarOpen }: TopbarProps) {
               onClick={() => { setBellOpen(o => !o); if (!bellOpen) setTimeout(() => useNotificationStore.getState().markAllRead(), 600); }}
               className="text-muted-foreground relative">
               <Bell className="w-5 h-5" />
-              {unread > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-0.5 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">{unread > 9 ? '9+' : unread}</span>}
+              {unread > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-0.5 rounded-full bg-red-500 text-white text-[11px] font-bold flex items-center justify-center">{unread > 9 ? '9+' : unread}</span>}
             </Button>
             {bellOpen && <>
               <div className="fixed inset-0 z-40" onClick={() => setBellOpen(false)} />
@@ -87,12 +87,12 @@ export function Topbar({ setSidebarOpen }: TopbarProps) {
                 </div>
                 <div className="max-h-[60vh] overflow-y-auto">
                   {notifications.length === 0 ? (
-                    <div className="py-10 flex flex-col items-center gap-2 text-muted-foreground"><BellOff className="w-6 h-6" /><p className="text-sm">No notifications yet</p><p className="text-[11px] px-6 text-center">Upload and download updates will appear here.</p></div>
+                    <div className="py-10 flex flex-col items-center gap-2 text-muted-foreground"><BellOff className="w-6 h-6" /><p className="text-sm">No notifications yet</p><p className="text-xs px-6 text-center">Upload and download updates will appear here.</p></div>
                   ) : notifications.map(n => (
                     <div key={n.id} className={`px-4 py-3 border-b border-border/30 ${n.read ? 'opacity-70' : ''}`}>
                       <p className="text-sm font-bold text-foreground flex items-center gap-2">{!n.read && <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />}{n.title}</p>
                       <p className="text-xs text-muted-foreground mt-0.5 break-words">{n.body}</p>
-                      <p className="text-[10px] text-muted-foreground mt-1">{new Date(n.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
+                      <p className="text-xs text-muted-foreground mt-1">{new Date(n.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
                     </div>
                   ))}
                 </div>

@@ -186,7 +186,7 @@ export function ConnectedDrives() {
                     <Button 
                       variant="ghost" 
                       size="sm" 
-                      className="text-xs h-8 text-muted-foreground"
+                      className="text-xs h-9 text-muted-foreground"
                       onClick={() => handleSync(drive.id)}
                       disabled={isSyncing[drive.id]}
                     >
@@ -194,11 +194,11 @@ export function ConnectedDrives() {
                       Sync
                     </Button>
                     {drive.status === 'error' && (
-                      <Button size="sm" className="text-xs h-8" onClick={() => handleConnect(drive.id)}>
+                      <Button size="sm" className="text-xs h-9" onClick={() => handleConnect(drive.id)}>
                         Reconnect
                       </Button>
                     )}
-                    <Button variant="secondary" size="sm" className="text-xs h-8" onClick={() => window.open(`/drives/${drive.id}`, '_blank', 'noopener,noreferrer')}>
+                    <Button variant="secondary" size="sm" className="text-xs h-9" onClick={() => window.open(`/drives/${drive.id}`, '_blank', 'noopener,noreferrer')}>
                       <ExternalLink className="w-3 h-3 mr-1.5" /> Open
                     </Button>
                   </div>
@@ -247,7 +247,7 @@ export function ConnectedDrives() {
                   <span className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-muted-foreground/50" /> Disconnected
                   </span>
-                  <Button size="sm" className="text-xs h-8" onClick={() => handleConnect()}>Reconnect</Button>
+                  <Button size="sm" className="text-xs h-9" onClick={() => handleConnect()}>Reconnect</Button>
                 </div>
               </div>
             ))}

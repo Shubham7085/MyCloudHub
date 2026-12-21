@@ -108,10 +108,10 @@ export function SharePage() {
                 </button>
                 <div className="p-2.5">
                   <p className="text-xs font-medium truncate" title={f.name}>{f.name}</p>
-                  <p className="text-[11px] text-muted-foreground">{f.isFolder ? 'Folder' : fmtBytes(f.size)}</p>
+                  <p className="text-xs text-muted-foreground">{f.isFolder ? 'Folder' : fmtBytes(f.size)}</p>
                   {!f.isFolder && <div className="flex gap-1.5 mt-2">
-                    <Button variant="outline" className="flex-1 h-8 text-xs gap-1" onClick={() => setViewing(f)}><Eye className="w-3.5 h-3.5" /> Preview</Button>
-                    <Button variant="outline" className="h-8 px-2" onClick={() => download(f.id, f.name, f.size)} aria-label={`Download ${f.name}`}><Download className="w-3.5 h-3.5" /></Button>
+                    <Button variant="outline" className="flex-1 h-10 text-xs gap-1" onClick={() => setViewing(f)}><Eye className="w-3.5 h-3.5" /> Preview</Button>
+                    <Button variant="outline" className="tap44 h-10 px-2.5" onClick={() => download(f.id, f.name, f.size)} aria-label={`Download ${f.name}`}><Download className="w-3.5 h-3.5" /></Button>
                   </div>}
                 </div>
               </div>
@@ -139,8 +139,8 @@ export function SharePage() {
           <div className="w-full max-w-2xl rounded-3xl bg-card p-4" onClick={e => e.stopPropagation()}>
             <div className="flex items-center gap-2 mb-3">
               <p className="flex-1 text-sm font-medium truncate text-left">{viewing.name}</p>
-              <Button variant="outline" className="h-9 gap-1" onClick={() => download(viewing.id, viewing.name, viewing.size)}><Download className="w-4 h-4" /> Download</Button>
-              <Button variant="outline" className="h-9 px-2" onClick={() => setViewing(null)} aria-label="Close preview"><X className="w-4 h-4" /></Button>
+              <Button variant="outline" className="h-11 gap-1" onClick={() => download(viewing.id, viewing.name, viewing.size)}><Download className="w-4 h-4" /> Download</Button>
+              <Button variant="outline" className="tap44 h-11 px-2.5" onClick={() => setViewing(null)} aria-label="Close preview"><X className="w-4 h-4" /></Button>
             </div>
             {renderPreview(viewing.mimeType, viewing.id, viewing.name)}
           </div>

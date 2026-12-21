@@ -7,7 +7,7 @@ import { useAuthStore } from '../store/authStore';
 import { useThemeStore } from '../store/themeStore';
 import { useDriveStore } from '../store/driveStore';
 import { usePrefsStore } from '../store/prefsStore';
-import { formatSize } from '../lib/fileUtils';
+import { formatSize, countLabel } from '../lib/fileUtils';
 import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Avatar } from '../components/ui/Avatar';
@@ -211,7 +211,7 @@ export function Profile() {
             <div className="h-2.5 rounded-full bg-muted/70 mt-2 overflow-hidden">
               <div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-violet-600" style={{ width: `${Math.max(pct, totalUsed ? 1 : 0)}%` }} />
             </div>
-            <p className="text-xs font-medium text-muted-foreground mt-2">{pct.toFixed(2)}% used · <span className="text-emerald-600 font-bold">{formatSize(Math.max(0, totalCap - totalUsed))} free</span> · {drives.length} drives</p>
+            <p className="text-xs font-medium text-muted-foreground mt-2">{pct.toFixed(2)}% used · <span className="text-emerald-600 font-bold">{formatSize(Math.max(0, totalCap - totalUsed))} free</span> · {countLabel(drives.length, 'drive')}</p>
             <div className="mt-4 space-y-2">
               {drives.map(d => (
                 <div key={d.id} className="flex items-center justify-between gap-2 text-xs font-medium">
@@ -316,7 +316,7 @@ export function Profile() {
                 <div className="flex justify-between text-sm font-semibold"><span>AI usage this hour</span><span>{aiStatus.usage.usedHour} / {aiStatus.usage.limitHour}</span></div>
                 <div className="mt-2 h-2 rounded-full bg-muted overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-violet-600" style={{ width: `${Math.min(100, aiStatus.usage.usedHour / aiStatus.usage.limitHour * 100)}%` }} /></div>
                 <p className="text-xs text-muted-foreground mt-2">{aiStatus.usage.remainingHour} remaining · resets {new Date(aiStatus.usage.resetAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} · {aiStatus.usage.usedToday} used today · {aiStatus.usage.totalTagged} photos tagged in total</p>
-                <p className="text-[11px] text-muted-foreground mt-1">This is the app limit of 60 photos per hour. Google does not expose the exact remaining Gemini free quota, so it cannot be shown here.</p>
+                <p className="text-xs text-muted-foreground mt-1">This is the app limit of 60 photos per hour. Google does not expose the exact remaining Gemini free quota, so it cannot be shown here.</p>
               </div>
             )}
             {prefs.aiEnabled && <BulkAiAnalyze />}

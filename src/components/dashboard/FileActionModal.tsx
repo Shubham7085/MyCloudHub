@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useDragControls } from 'motion/react';
 import { X, Trash2, Edit2, Download, Link as LinkIcon, Check, Share2, Archive, Eye, Star, Copy, FolderInput, Info, Lock, RotateCcw } from 'lucide-react';
 import { addToVault } from '../../lib/vault';
 import { useDriveStore } from '../../store/driveStore';
@@ -32,6 +32,7 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
   const [sharePw, setSharePw] = useState('');
   const [sharing, setSharing] = useState(false);
   const drives = useDriveStore(s => s.drives);
+  const dragControls = useDragControls();
   const [panel, setPanel] = useState<''|'details'|'copy'|'move'>('');
   const [details, setDetails] = useState<any>(null);
   const [destDrive, setDestDrive] = useState('');
@@ -110,44 +111,55 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm" onClick={onClose}>
-        <motion.div 
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.95 }}
-          className="bg-card w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-xl shadow-lg border border-border" onClick={(e) => e.stopPropagation()}
+      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-background/80 backdrop-blur-sm" onClick={onClose}>
+        <motion.div
+          initial={{ y: '100%' }}
+          animate={{ y: 0 }}
+          exit={{ y: '100%' }}
+          transition={{ type: 'spring', stiffness: 380, damping: 36, mass: 0.9 }}
+          drag="y" dragListener={false} dragControls={dragControls}
+          dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.6 }}
+          onDragEnd={(_, info) => { if (info.offset.y > 90 || info.velocity.y > 550) onClose(); }}
+          className="bg-card w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-t-[1.75rem] sm:rounded-[1.75rem] shadow-lg border border-border pb-[env(safe-area-inset-bottom)]" onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex items-center justify-between p-4 border-b border-border">
-            <h3 className="font-semibold text-lg truncate pr-4">{file.name}</h3>
-            <Button variant="ghost" size="icon" onClick={onClose} className="shrink-0 h-8 w-8">
-              <X className="w-4 h-4" />
-            </Button>
+          {/* Grab handle + header: drag down from here to dismiss the sheet.
+              Drag starts only from this area so the list below still scrolls. */}
+          <div className="sticky top-0 bg-card z-10 rounded-t-[1.75rem] touch-none cursor-grab active:cursor-grabbing"
+            onPointerDown={(e) => dragControls.start(e)}>
+            <div aria-hidden className="mx-auto mt-2.5 h-1.5 w-11 rounded-full bg-foreground/20" />
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+              <h3 className="font-semibold text-lg truncate pr-4">{file.name}</h3>
+              <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose} className="tap44 shrink-0 h-9 w-9"
+                onPointerDown={(e) => e.stopPropagation()}>
+                <X className="w-4 h-4" />
+              </Button>
+            </div>
           </div>
           <div className="p-4 flex flex-col gap-2">
             {!isRenaming && !isDeleting && (
               <>
                 {onPreview && (
-                  <Button variant="outline" className="justify-start w-full" onClick={() => { onClose(); onPreview(); }}>
+                  <Button variant="outline" className="justify-start w-full min-h-12 text-[15px]" onClick={() => { onClose(); onPreview(); }}>
                     <Eye className="w-4 h-4 mr-2" /> Preview
                   </Button>
                 )}
                 <Button 
                   variant="outline" 
-                  className="justify-start w-full"
+                  className="justify-start w-full min-h-12 text-[15px]"
                   onClick={() => void downloadWithNotification(`/api/drives/${driveId}/files/${file.id}/download`, file.name, Number(file.size) || undefined)}
                 >
                   <Download className="w-4 h-4 mr-2" /> Download
                 </Button>
                 <Button 
                   variant="outline" 
-                  className="justify-start w-full"
+                  className="justify-start w-full min-h-12 text-[15px]"
                   onClick={handleCopyLink}
                 >
                   {copied ? <Check className="w-4 h-4 mr-2 text-green-500" /> : <LinkIcon className="w-4 h-4 mr-2" />}
                   {copied ? 'Link Copied!' : 'Copy Link'}
                 </Button>
                 {file.mimeType?.includes('folder') && (
-                  <Button variant="outline" className="justify-start w-full" onClick={() => void downloadWithNotification(`/api/drives/${driveId}/folders/${file.id}/zip`, `${file.name}.zip`)}>
+                  <Button variant="outline" className="justify-start w-full min-h-12 text-[15px]" onClick={() => void downloadWithNotification(`/api/drives/${driveId}/folders/${file.id}/zip`, `${file.name}.zip`)}>
                     <Archive className="w-4 h-4 mr-2" /> Folder ZIP download
                   </Button>
                 )}
@@ -167,7 +179,7 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                 {!inTrash && (
                 <Button
                   variant="outline"
-                  className="justify-start w-full"
+                  className="justify-start w-full min-h-12 text-[15px]"
                   onClick={() => {
                     setNewName(file.name);
                     setIsRenaming(true);
@@ -177,10 +189,10 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                 </Button>
                 )}
                 <div className="grid grid-cols-2 gap-2">
-                  {!inTrash && <Button variant="outline" className="justify-start" disabled={busy} onClick={doStar}><Star className={`w-4 h-4 mr-2 ${starred?'fill-amber-400 text-amber-400':''}`} />{starred?'Starred':'Star'}</Button>}
-                  <Button variant="outline" className="justify-start" onClick={openDetails}><Info className="w-4 h-4 mr-2" />Details</Button>
-                  {!inTrash && <Button variant="outline" className="justify-start" onClick={() => { setPanel(panel==='copy'?'':'copy'); loadDestFolders(destDrive||driveId); }}><Copy className="w-4 h-4 mr-2" />Copy to…</Button>}
-                  {!inTrash && <Button variant="outline" className="justify-start" onClick={() => { setPanel(panel==='move'?'':'move'); loadDestFolders(destDrive||driveId); }}><FolderInput className="w-4 h-4 mr-2" />Move to…</Button>}
+                  {!inTrash && <Button variant="outline" className="justify-start min-h-12" disabled={busy} onClick={doStar}><Star className={`w-4 h-4 mr-2 ${starred?'fill-amber-400 text-amber-400':''}`} />{starred?'Starred':'Star'}</Button>}
+                  <Button variant="outline" className="justify-start min-h-12" onClick={openDetails}><Info className="w-4 h-4 mr-2" />Details</Button>
+                  {!inTrash && <Button variant="outline" className="justify-start min-h-12" onClick={() => { setPanel(panel==='copy'?'':'copy'); loadDestFolders(destDrive||driveId); }}><Copy className="w-4 h-4 mr-2" />Copy to…</Button>}
+                  {!inTrash && <Button variant="outline" className="justify-start min-h-12" onClick={() => { setPanel(panel==='move'?'':'move'); loadDestFolders(destDrive||driveId); }}><FolderInput className="w-4 h-4 mr-2" />Move to…</Button>}
                 </div>
                 {panel==='details' && (
                   <div className="rounded-xl border border-border p-3 text-sm space-y-1.5">
@@ -208,18 +220,18 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                   </div>
                 )}
                 {!inTrash && (
-                  <Button variant="outline" className="justify-start w-full" disabled={busy} onClick={doVault}>
+                  <Button variant="outline" className="justify-start w-full min-h-12 text-[15px]" disabled={busy} onClick={doVault}>
                     <Lock className="w-4 h-4 mr-2" /> Move to Private Vault
                   </Button>
                 )}
                 {inTrash && onRestore && (
-                  <Button variant="outline" className="justify-start w-full" disabled={busy} onClick={async () => { setBusy(true); await onRestore(file.id); setBusy(false); onClose(); }}>
+                  <Button variant="outline" className="justify-start w-full min-h-12 text-[15px]" disabled={busy} onClick={async () => { setBusy(true); await onRestore(file.id); setBusy(false); onClose(); }}>
                     <RotateCcw className="w-4 h-4 mr-2" /> Restore
                   </Button>
                 )}
                 <Button
                   variant="destructive"
-                  className="justify-start w-full"
+                  className="justify-start w-full min-h-12 text-[15px]"
                   onClick={() => setIsDeleting(true)}
                 >
                   <Trash2 className="w-4 h-4 mr-2" /> {inTrash ? 'Delete permanently' : 'Move to trash'}
