@@ -170,7 +170,7 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                       <select value={shareDays} onChange={e => setShareDays(Number(e.target.value))} className="rounded-lg border border-border bg-background px-2 text-sm">
                         <option value={1}>1 day</option><option value={7}>7 days</option><option value={30}>30 days</option>
                       </select>
-                      <Input value={sharePw} onChange={e => setSharePw(e.target.value)} placeholder="Password (optional)" className="flex-1" />
+                      <Input type="password" autoComplete="new-password" value={sharePw} onChange={e => setSharePw(e.target.value)} placeholder="Password (optional)" className="flex-1" />
                     </div>
                     <Button variant="outline" className="w-full" disabled={sharing} onClick={makeShare}>{sharing ? 'Creating…' : 'Create share link and copy'}</Button>
                     {shareUrl && <p className="text-xs break-all text-primary">{shareUrl}</p>}
