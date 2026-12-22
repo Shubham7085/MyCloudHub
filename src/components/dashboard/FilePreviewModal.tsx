@@ -12,7 +12,7 @@ import { haptic } from '../../lib/haptics';
 export interface PreviewableFile {
   id: string; name: string; mimeType?: string; size?: string;
   thumbnailLink?: string; webViewLink?: string; driveId?: string; modifiedTime?: string;
-  aiCaption?: string; aiTags?: string[]; starred?: boolean; vaultToken?: string; inVault?: boolean;
+  starred?: boolean; vaultToken?: string; inVault?: boolean;
 }
 interface Props { file: PreviewableFile | null; files?: PreviewableFile[]; onClose: () => void; }
 
@@ -189,7 +189,6 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
   const [failed, setFailed] = useState<Record<string, boolean>>({});
   const [hd, setHd] = useState<Record<string, boolean>>({});
   const [loaded, setLoaded] = useState<Record<string, boolean>>({});
-  const [aiIndex, setAiIndex] = useState<Record<string,{caption:string;tags:string[]}>>({});
   const [overrides, setOverrides] = useState<Record<string,{name?:string;starred?:boolean}>>({});
   const [busy, setBusy] = useState('');
   const [videoMode, setVideoMode] = useState<Record<string, 'original' | 'compat' | 'drive'>>({});
@@ -259,17 +258,6 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
     return () => window.removeEventListener('keydown', onKey);
   }, [file, go, closeViaHistory]);
 
-  // AI description for viewer caption (from search result or AI index).
-  useEffect(() => {
-    if (!file || Object.keys(aiIndex).length) return;
-    fetch('/api/drives/ai/index', { credentials: 'include' }).then(r => r.ok ? r.json() : null).then(d => {
-      if (!d?.items) return;
-      const map: Record<string,{caption:string;tags:string[]}> = {};
-      d.items.forEach((x:any)=>{ map[`${x.driveId}-${x.fileId}`] = { caption: x.caption||'', tags: x.tags||[] }; });
-      setAiIndex(map);
-    }).catch(()=>{});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [!!file]);
 
   // Preload neighbours so swipe feels instant.
   useEffect(() => {
@@ -601,8 +589,6 @@ export function FilePreviewModal({ file, files, onClose }: Props) {
         <div className="absolute bottom-0 left-0 right-0 z-20 text-center text-white bg-gradient-to-t from-black/80 via-black/50 to-transparent px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <p className="font-medium truncate">{current.name}</p>
           <p className="text-sm opacity-75 mt-0.5">{formatSize(current.size)}{current.modifiedTime ? ` · ${formatDate(current.modifiedTime)}` : ''}</p>
-          {(() => { const ai = current.aiCaption ? { caption: current.aiCaption, tags: current.aiTags || [] } : aiIndex[`${current.driveId}-${current.id}`];
-            return ai?.caption ? <p className="text-sm text-violet-200 mt-1.5 max-w-xl mx-auto line-clamp-2">✨ {ai.caption}{ai.tags?.length ? <span className="block text-xs opacity-75 mt-0.5">{ai.tags.slice(0,6).join(' · ')}</span> : null}</p> : null; })()}
           {current.driveId && (
             <div className="mt-3 flex items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()} onTouchEnd={(e) => e.stopPropagation()}>
               {[

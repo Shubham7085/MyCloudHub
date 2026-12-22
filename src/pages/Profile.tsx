@@ -12,9 +12,8 @@ import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Avatar } from '../components/ui/Avatar';
 import { AvatarCropModal } from '../components/profile/AvatarCropModal';
-import { BulkAiAnalyze } from '../components/dashboard/BulkAiAnalyze';
 import { AutoBackupCard } from '../components/dashboard/AutoBackupCard';
-import { LogOut, User, Mail, Globe, Palette, Camera, HardDrive, ShieldCheck, Bell, LayoutGrid, UploadCloud, ChevronRight, Sparkles } from 'lucide-react';
+import { LogOut, User, Mail, Globe, Palette, Camera, HardDrive, ShieldCheck, Bell, LayoutGrid, UploadCloud, ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { notifySystem, requestNotificationPermission } from '../lib/notify';
@@ -51,9 +50,7 @@ export function Profile() {
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
   const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [aiStatus,setAiStatus]=useState<any>(null);
   const [usernameStatus,setUsernameStatus]=useState<{state:'idle'|'checking'|'available'|'taken';message?:string}>({state:'idle'});
-  useEffect(()=>{fetch('/api/drives/ai/status',{credentials:'include'}).then(r=>r.json()).then(setAiStatus).catch(()=>setAiStatus({configured:false}));},[]);
   const [pwBusy, setPwBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -300,26 +297,6 @@ export function Profile() {
                 ))}
               </div>
             </div>
-            <div className="flex items-start justify-between gap-3">
-              <span className="text-sm font-medium text-foreground">
-                <span className="flex items-center gap-2"><Sparkles className="w-4 h-4 text-violet-500" /> AI photo search & tags</span>
-                <span className="block text-xs text-muted-foreground mt-1 font-normal">When on, a small photo thumbnail (never the original) goes to Google Gemini (free) for tags and captions, so searches like "beach photo" work. When off, nothing is sent.</span>
-                <span className="block text-xs mt-1 font-normal text-muted-foreground">{aiStatus ? (aiStatus.configured ? `AI is ready · model ${aiStatus.model}` : 'AI key not found on the server — add GEMINI_API_KEY in Vercel and redeploy') : 'Checking AI status…'}</span>
-              </span>
-              <button role="switch" aria-checked={prefs.aiEnabled} aria-label="AI photo search" onClick={() => prefs.setPrefs({ aiEnabled: !prefs.aiEnabled })}
-                className={`w-12 h-7 shrink-0 rounded-full p-1 transition-colors ${prefs.aiEnabled ? 'bg-gradient-to-r from-blue-600 to-violet-600' : 'bg-muted'}`}>
-                <span className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${prefs.aiEnabled ? 'translate-x-5' : ''}`} />
-              </button>
-            </div>
-            {aiStatus?.usage && (
-              <div className="rounded-2xl border border-border p-3.5">
-                <div className="flex justify-between text-sm font-semibold"><span>AI usage this hour</span><span>{aiStatus.usage.usedHour} / {aiStatus.usage.limitHour}</span></div>
-                <div className="mt-2 h-2 rounded-full bg-muted overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-violet-600" style={{ width: `${Math.min(100, aiStatus.usage.usedHour / aiStatus.usage.limitHour * 100)}%` }} /></div>
-                <p className="text-xs text-muted-foreground mt-2">{aiStatus.usage.remainingHour} remaining · resets {new Date(aiStatus.usage.resetAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} · {aiStatus.usage.usedToday} used today · {aiStatus.usage.totalTagged} photos tagged in total</p>
-                <p className="text-xs text-muted-foreground mt-1">This is the app limit of 60 photos per hour. Google does not expose the exact remaining Gemini free quota, so it cannot be shown here.</p>
-              </div>
-            )}
-            {prefs.aiEnabled && <BulkAiAnalyze />}
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium text-foreground flex items-center gap-2"><Bell className="w-4 h-4 text-amber-500" /> Notifications</span>
               <button role="switch" aria-checked={prefs.notifications} onClick={() => toggleNotifications(!prefs.notifications)}

@@ -172,18 +172,9 @@ async function proxyMedia(req: express.Request, res: express.Response, upstream:
   if (req.method === 'HEAD') { try { await upstream.body?.cancel(); } catch {} return res.end(); }
   return pipeWebBody(upstream.body, res);
 }
-// google-auth-library v10 getRequestHeaders() resolves to a fetch Headers
-// instance, NOT a plain object — spreading it ({...headers}) silently drops
-// the Authorization header, so Drive answered 401 and every audio/video/PDF
-// stream failed while thumbnails (which pass Headers through) kept working.
-async function authHeaderObject(oauth2Client: any, url: string): Promise<Record<string, string>> {
-  const h: any = await oauth2Client.getRequestHeaders(url);
-  if (h && typeof h.entries === 'function') return Object.fromEntries(h.entries());
-  return { ...(h || {}) };
-}
 async function fetchDriveOriginal(oauth2Client: any, fileId: string, range: ByteRange | null, signal?: AbortSignal) {
   const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
-  const headers: any = { ...(await authHeaderObject(oauth2Client, url)), 'Accept-Encoding': 'identity' };
+  const headers: any = { ...(await oauth2Client.getRequestHeaders(url)), 'Accept-Encoding': 'identity' };
   if (range) headers.Range = `bytes=${range.start}-${range.end}`;
   return fetch(url, { headers, signal, redirect: 'follow' });
 }
@@ -211,7 +202,7 @@ async function fetchCompatVideo(oauth2Client: any, driveId: string, fileId: stri
   for (const host of ['docs.google.com', 'drive.google.com']) {
     try {
       const infoUrl = `https://${host}/get_video_info?docid=${encodeURIComponent(fileId)}&eurl=${encodeURIComponent(APP_URL)}`;
-      const headers: any = { ...(await authHeaderObject(oauth2Client, infoUrl)), 'User-Agent': 'Mozilla/5.0' };
+      const headers: any = { ...(await oauth2Client.getRequestHeaders(infoUrl)), 'User-Agent': 'Mozilla/5.0' };
       const infoRes = await fetch(infoUrl, { headers, signal });
       if (!infoRes.ok) continue;
       const params = new URLSearchParams(await infoRes.text());
@@ -743,115 +734,13 @@ router.post('/:id/upload/session', requireAuth, async (req: AuthRequest, res) =>
 });
 
 
-// ---- AI photo tags / caption / OCR (Gemini free tier) ----
-// Privacy: default OFF. Only runs when the user enabled AI in Profile AND
-// GEMINI_API_KEY is set in the hosting env (never in chat/repo). The client
-// sends a small (<=512px) JPEG thumbnail, never the original photo.
-const geminiKey = () => process.env.GEMINI_API_KEY || '';
-const geminiModel = () => process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'; // gemini-2.0-flash shut down 2026-06-01; 3.5-flash-lite is current free-tier replacement
-async function aiEnabledFor(userId: string): Promise<boolean> {
-  try { const u = await db.collection('users').doc(userId).get(); return u.exists && u.data()?.preferences?.aiEnabled === true; } catch { return false; }
-}
-router.get('/ai/status', requireAuth, async (req: AuthRequest, res) => {
-  const now = new Date();
-  const hourKey = now.toISOString().slice(0, 13), dayKey = now.toISOString().slice(0, 10);
-  let usedHour = 0, usedToday = 0, totalTagged = 0;
-  try {
-    const u = await db.collection('aiUsage').doc(req.user!.id).get();
-    const d: any = u.exists ? u.data() : {};
-    usedHour = d.hourKey === hourKey ? Number(d.hourCount || 0) : 0;
-    usedToday = d.dayKey === dayKey ? Number(d.dayCount || 0) : 0;
-    const idx = await db.collection('aiFileIndex').where('user_id', '==', req.user!.id).get();
-    totalTagged = idx.size;
-  } catch {}
-  const reset = new Date(now); reset.setUTCMinutes(0, 0, 0); reset.setUTCHours(reset.getUTCHours() + 1);
-  res.json({ configured: !!geminiKey(), enabled: await aiEnabledFor(req.user!.id), model: geminiModel(),
-    usage: { usedHour, limitHour: 60, remainingHour: Math.max(0, 60 - usedHour), usedToday, totalTagged, resetAt: reset.toISOString() } });
-});
-router.get('/ai/index', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const snap = await db.collection('aiFileIndex').where('user_id', '==', req.user!.id).get();
-    const items = snap.docs.map(d => { const x: any = d.data(); return { driveId: x.driveId, fileId: x.fileId, name: x.name, tags: x.tags || [], caption: x.caption || '' }; });
-    res.json({ items });
-  } catch { res.json({ items: [] }); }
-});
-router.get('/ai/indexed', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const snap = await db.collection('aiFileIndex').where('user_id', '==', req.user!.id).get();
-    res.json({ indexed: snap.docs.map(d => { const x: any = d.data(); return `${x.driveId}_${x.fileId}`; }) });
-  } catch { res.json({ indexed: [] }); }
-});
-router.post('/ai/analyze', requireAuth, rateLimit({ windowMs: 3600000, max: 60 }), async (req: AuthRequest, res) => {
-  const { driveId, fileId, name, mimeType, size, imageBase64 } = req.body || {};
-  if (!validDriveId(driveId) || !validDriveId(fileId) || typeof imageBase64 !== 'string' || imageBase64.length > 900000)
-    return res.status(400).json({ error: 'Invalid analyze request' });
-  if (!geminiKey()) return res.status(503).json({ error: 'AI is not set up yet — add GEMINI_API_KEY.' });
-  if (!(await aiEnabledFor(req.user!.id))) return res.status(403).json({ error: 'AI is off — turn on AI photo search in Profile.' });
-  const driveDoc = await getDriveDocCached(driveId);
-  if (!driveDoc.exists || driveDoc.data()!.user_id !== req.user!.id) return res.status(404).json({ error: 'Drive not found' });
-  try {
-    const model = geminiModel();
-    const prompt = 'Describe this image for a personal photo library search index. Reply ONLY with JSON: {"tags":["8-12 short lowercase tags in English and Hinglish, e.g. beach, samundar, family, shaadi, document, bill"],"caption":"one short sentence describing the image","ocrText":"all readable text in the image, empty string if none"}';
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey() },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: 'image/jpeg', data: imageBase64 } }] }], generationConfig: { responseMimeType: 'application/json' } }),
-    });
-    if (!r.ok) {
-      const detail = await r.json().catch(() => null) as any;
-      const gmsg = String(detail?.error?.message || '').replace(/AIza[\w-]+/g, '[key]').slice(0, 220);
-      console.error('Gemini error', r.status, model, gmsg);
-      const hint = r.status === 404 ? 'The AI model is outdated — the app needs an update.'
-        : r.status === 400 && /api key/i.test(gmsg) ? 'GEMINI_API_KEY is incorrect — add the correct key in Vercel and redeploy.'
-        : r.status === 403 ? 'Gemini free tier is unavailable for this project or the key is restricted — check the project and key in AI Studio.'
-        : r.status === 429 ? 'Gemini free limit reached — please try again later.'
-        : 'No response from the AI service. Please try again later.';
-      return res.status(502).json({ error: hint, code: 'GEMINI_' + r.status, model, detail: gmsg || undefined });
-    }
-    const data: any = await r.json();
-    const text = data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '{}';
-    let parsed: any = {}; try { parsed = JSON.parse(text); } catch {}
-    const ai = {
-      tags: Array.isArray(parsed.tags) ? parsed.tags.slice(0, 15).map((s: any) => String(s).toLowerCase().slice(0, 40)) : [],
-      caption: String(parsed.caption || '').slice(0, 300),
-      ocrText: String(parsed.ocrText || '').slice(0, 4000),
-    };
-    await db.collection('aiFileIndex').doc(`${req.user!.id}_${driveId}_${fileId}`).set({
-      user_id: req.user!.id, driveId, fileId,
-      name: String(name || '').slice(0, 300), mimeType: String(mimeType || ''), size: String(size || ''),
-      driveName: driveDoc.data()!.name || 'Google Drive',
-      ...ai, analyzedAt: new Date().toISOString(),
-    });
-    try {
-      const now = new Date(), hourKey = now.toISOString().slice(0, 13), dayKey = now.toISOString().slice(0, 10);
-      const ref = db.collection('aiUsage').doc(req.user!.id);
-      const cur: any = (await ref.get()).data() || {};
-      await ref.set({ hourKey, dayKey,
-        hourCount: cur.hourKey === hourKey ? Number(cur.hourCount || 0) + 1 : 1,
-        dayCount: cur.dayKey === dayKey ? Number(cur.dayCount || 0) + 1 : 1 }, { merge: true });
-    } catch {}
-    res.json({ ai });
-  } catch (err) { console.error('AI analyze error:', err); res.status(500).json({ error: 'AI analysis failed' }); }
-});
-
-// 5. Search across all drives (filename + AI tags/caption/OCR)
+// 5. Search across all drives by file name
 router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
   const query = req.query.q as string;
   if (!query) return res.json({ results: [] });
 
   const driveDocs = await ownDrives(req);
   let allResults: any[] = [];
-  // AI index matches: tags / caption / OCR text (only files the user analyzed)
-  try {
-    const words = String(query).toLowerCase().split(/\s+/).filter(w => w.length > 1);
-    const idxSnap = await db.collection('aiFileIndex').where('user_id', '==', req.user!.id).get();
-    for (const doc of idxSnap.docs) {
-      const d: any = doc.data();
-      const hay = `${d.name} ${(d.tags || []).join(' ')} ${d.caption || ''} ${d.ocrText || ''}`.toLowerCase();
-      if (words.length && words.every(w => hay.includes(w)))
-        allResults.push({ id: d.fileId, name: d.name, mimeType: d.mimeType, driveId: d.driveId, driveName: d.driveName, aiTags: d.tags, aiCaption: d.caption, webViewLink: `https://drive.google.com/file/d/${d.fileId}/view` });
-    }
-  } catch (err) { console.error('AI index search failed', err); }
 
   let hasMore = false;
   for (const doc of driveDocs) {
@@ -870,7 +759,7 @@ router.get('/search/all', requireAuth, async (req: AuthRequest, res) => {
       });
       if ((response.data.files || []).length >= pageSize) hasMore = true;
 
-      const files = (response.data.files || []).filter(f => !allResults.some(r => r.id === f.id)).map(f => ({ ...f, driveName: driveRecord.name, driveId: driveRecord.id || doc.id }));
+      const files = (response.data.files || []).map(f => ({ ...f, driveName: driveRecord.name, driveId: driveRecord.id || doc.id }));
       allResults = [...allResults, ...files];
     } catch (err) {
       console.error(`Search failed for drive ${driveRecord.id}`, err);

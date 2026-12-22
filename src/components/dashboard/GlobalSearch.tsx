@@ -105,7 +105,7 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
               <input
                 ref={inputRef}
                 className="flex-1 bg-transparent border-none outline-none text-lg text-foreground placeholder:text-muted-foreground"
-                placeholder="Search by name, or AI: beach photo, wedding, bill..."
+                placeholder="Search files by name..."
                 value={query}
                 onChange={e => { setQuery(e.target.value); setLimit(25); }} onKeyDown={e => { if (e.key === 'Enter' && query.trim()) { const r = [query.trim(), ...recent.filter(x => x !== query.trim())].slice(0, 8); setRecent(r); localStorage.setItem('mch-recent-searches', JSON.stringify(r)); } }}
               />
@@ -147,8 +147,6 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                         <p className="text-xs text-muted-foreground truncate flex items-center gap-1">
                           Drive: {result.driveName}
                         </p>
-                        {result.aiCaption && <p className="text-xs text-violet-600 dark:text-violet-300 truncate">✨ {result.aiCaption}</p>}
-                        {result.aiTags?.length > 0 && <p className="flex flex-wrap gap-1 mt-1">{result.aiTags.slice(0,5).map((t:string)=>(<span key={t} className="text-xs font-bold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-300">{t}</span>))}</p>}
                       </div>
                     </div>
                   ))}
@@ -168,7 +166,7 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                 <div className="p-8 text-center text-muted-foreground flex items-center justify-center gap-2"><div className="w-4 h-4 rounded-full border-2 border-primary border-t-transparent animate-spin" />Searching…</div>
               ) : (
                 <div className="p-8 text-center text-muted-foreground">
-                  <p>Search by name or AI tags — for example beach, wedding, bill (AI must be on and the photo analysed)</p>
+                  <p>Search your files by name across all connected drives.</p>
                   {recent.length > 0 && <div className="flex flex-wrap gap-2 justify-center mt-4">{recent.map(r => <button key={r} onClick={() => setQuery(r)} className="tap44 px-3 py-2 rounded-full bg-muted text-xs font-semibold">{r}</button>)}</div>}
                 </div>
               )}

@@ -7,7 +7,6 @@ export interface Prefs {
   viewMode: 'grid' | 'list';
   trashAutoDeleteDays: number; // 0 = never
   notifications: boolean;
-  aiEnabled: boolean; // default OFF — AI photo analysis opt-in
 }
 
 const KEY = 'mch-prefs';
@@ -18,7 +17,6 @@ const defaults: Prefs = {
   viewMode: 'list',
   trashAutoDeleteDays: 0,
   notifications: false,
-  aiEnabled: false,
 };
 
 function load(): Prefs {
@@ -36,8 +34,8 @@ interface PrefsState extends Prefs {
 }
 
 const persist = (p: Prefs) => {
-  const { timezone, language, defaultDriveId, viewMode, trashAutoDeleteDays, notifications, aiEnabled } = p;
-  try { localStorage.setItem(KEY, JSON.stringify({ timezone, language, defaultDriveId, viewMode, trashAutoDeleteDays, notifications, aiEnabled })); } catch {}
+  const { timezone, language, defaultDriveId, viewMode, trashAutoDeleteDays, notifications } = p;
+  try { localStorage.setItem(KEY, JSON.stringify({ timezone, language, defaultDriveId, viewMode, trashAutoDeleteDays, notifications })); } catch {}
 };
 
 export const usePrefsStore = create<PrefsState>((set) => ({
@@ -51,13 +49,13 @@ export const usePrefsStore = create<PrefsState>((set) => ({
   },
   setPrefs: (p) => set((s) => {
     const next = { ...s, ...p };
-    const { timezone, language, defaultDriveId, viewMode, trashAutoDeleteDays, notifications, aiEnabled } = next;
-    localStorage.setItem(KEY, JSON.stringify({ timezone, language, defaultDriveId, viewMode, trashAutoDeleteDays, notifications, aiEnabled }));
+    const { timezone, language, defaultDriveId, viewMode, trashAutoDeleteDays, notifications } = next;
+    localStorage.setItem(KEY, JSON.stringify({ timezone, language, defaultDriveId, viewMode, trashAutoDeleteDays, notifications }));
     // Persist server-side too (best effort)
     fetch('/api/auth/profile', {
       method: 'PATCH', credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ preferences: { timezone, language, defaultDriveId, viewMode, trashAutoDeleteDays, notifications, aiEnabled } }),
+      body: JSON.stringify({ preferences: { timezone, language, defaultDriveId, viewMode, trashAutoDeleteDays, notifications } }),
     }).catch(() => {});
     return next;
   }),

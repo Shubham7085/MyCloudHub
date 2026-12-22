@@ -1,13 +1,10 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { toast, confirmDialog } from '../store/toastStore';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Image as ImageIcon, Video, FileText, Music, FileUp, Copy, Trash2, HardDrive, Inbox, Sparkles, MoreVertical } from 'lucide-react';
+import { Image as ImageIcon, Video, FileText, Music, FileUp, Copy, Trash2, HardDrive, Inbox, MoreVertical } from 'lucide-react';
 import { FileFilterBar } from '../components/dashboard/FileFilterBar';
 import { applyFileFilters, defaultFilters, FileFilterState } from '../lib/fileFilters';
-import { analyzeImageFile } from '../lib/aiClient';
-import { BulkAiAnalyze } from '../components/dashboard/BulkAiAnalyze';
 import { DuplicateGroups } from '../components/dashboard/DuplicateGroups';
-import { usePrefsStore } from '../store/prefsStore';
 import { BackButton } from '../components/ui/BackButton';
 import { Button } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -40,9 +37,6 @@ export function CategoryView() {
   const [actionFile, setActionFile] = useState<SmartFile | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [filters, setFilters] = useState<FileFilterState>(defaultFilters);
-  const [analyzingId, setAnalyzingId] = useState<string | null>(null);
-  const [aiInfo, setAiInfo] = useState<Record<string, string>>({});
-  const aiEnabled = usePrefsStore(s => s.aiEnabled);
   const [visible, setVisible] = useState(60);
   useEffect(() => { setVisible(60); }, [category, filters]);
 
@@ -79,7 +73,6 @@ export function CategoryView() {
   // Same dataset + same filter the Dashboard tile counted from.
   const files = useMemo(() => applyFileFilters(filterByCategory(allFiles, category), filters), [allFiles, category, filters]);
   const driveOptions = useMemo(() => [...new Map(allFiles.map(f => [f.driveId, { id: f.driveId, name: f.driveName }])).values()], [allFiles]);
-  const handleAnalyze = async (file: SmartFile) => { setAnalyzingId(file.id); try { const ai = await analyzeImageFile(file); setAiInfo(p => ({ ...p, [file.id]: ai.caption + (ai.tags.length ? ' • ' + ai.tags.join(', ') : '') })); toast('AI tags added — it will now appear in search.', 'success'); } catch (e:any) { toast(e?.message || 'AI analysis failed', 'error'); } finally { setAnalyzingId(null); } };
   const dupGroups = useMemo(
     () => (category === 'duplicates' ? findDuplicateGroups(allFiles) : []),
     [allFiles, category]
@@ -125,7 +118,6 @@ export function CategoryView() {
       )}
       <div className="flex-1 min-w-0">
         <p className="font-semibold text-sm text-foreground break-all line-clamp-2 leading-snug" title={file.name}>{file.name}</p>
-        {aiInfo[file.id] && <p className="text-xs text-violet-600 dark:text-violet-300 mt-0.5 truncate">✨ {aiInfo[file.id]}</p>}
         <p className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-1">
           <HardDrive className="w-3 h-3 shrink-0" />
           <span className="truncate">{file.driveName || 'Google Drive'}</span>
@@ -133,13 +125,6 @@ export function CategoryView() {
         </p>
       </div>
       <span className="hidden min-[430px]:block text-sm font-semibold text-muted-foreground shrink-0">{formatSize(file.size)}</span>
-      {aiEnabled && file.mimeType.includes('image') && (
-        <button type="button" aria-label={analyzingId === file.id ? 'Analysing with AI' : 'Add AI tags'} title="Add AI tags"
-          className="tap44 w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-violet-600 hover:bg-violet-500/10 active:scale-90 transition-transform disabled:opacity-50" disabled={analyzingId === file.id}
-          onClick={(e) => { e.stopPropagation(); handleAnalyze(file); }}>
-          {analyzingId === file.id ? <span className="w-4 h-4 rounded-full border-2 border-violet-500 border-t-transparent animate-spin" /> : <Sparkles className="w-4.5 h-4.5" />}
-        </button>
-      )}
       {showDelete && (
         <Button
           variant="ghost" size="sm"
@@ -174,7 +159,6 @@ export function CategoryView() {
         </div>
       </div>
 
-      {category === 'images' && aiEnabled && <BulkAiAnalyze onTagged={(f, caption, tags) => setAiInfo(p => ({ ...p, [f.id]: caption + (tags.length ? ' • ' + tags.join(', ') : '') }))} />}
       <FileFilterBar value={filters} onChange={setFilters} drives={driveOptions} />
       {partial && !loading && (
         <div className="glass rounded-2xl px-4 py-3 flex items-center justify-between gap-3">

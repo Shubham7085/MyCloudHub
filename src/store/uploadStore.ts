@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import { toast } from './toastStore';
-import { maybeAnalyzeUploaded } from '../lib/aiClient';
 import { notifyDone, notifyProgress, notifySystem, clearProgress, fmtBytes, fmtEta } from '../lib/notify';
 import { useDriveStore } from './driveStore';
 import { pickUploadDrive, isOverCap } from '../lib/driveCap';
@@ -352,7 +351,6 @@ export const useUploadStore = create<UploadState>((set, get) => ({
           if (result.ok && endByte >= task.file.size) {
             get().updateTaskProgress(id, task.file.size, true);
             get().setTaskStatus(id, 'completed');
-            try { const fid = JSON.parse(result.body || '{}').id; const t = get().tasks.find(x => x.id === id); if (t) maybeAnalyzeUploaded(t.file, t.driveId, fid); } catch {}
             return;
           }
           offset = endByte;
