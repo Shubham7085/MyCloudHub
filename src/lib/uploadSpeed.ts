@@ -95,7 +95,7 @@ export class RollingSpeedTracker {
 // of the uplink, stall at chunk end, and cost more to re-send after a
 // drop. Sizes stay multiples of 256 KB as Drive requires, 4–32 MB.
 export const MIN_CHUNK = 4 * 1024 * 1024;
-export const MAX_CHUNK = 32 * 1024 * 1024;
+const MAX_CHUNK = 32 * 1024 * 1024;
 export function adaptiveChunkSize(confirmedBytes: number, seconds: number): number {
   if (!(confirmedBytes > 0) || !(seconds > 0)) return 8 * 1024 * 1024;
   const rate = confirmedBytes / seconds;

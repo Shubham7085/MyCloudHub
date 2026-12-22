@@ -19,7 +19,7 @@ const publicUser = (user:any) => ({ id: user.id, name: user.name, email: user.em
 // same transaction as the user create/update, so two simultaneous signups
 // cannot both win. Legacy users without username_lower are found by scan.
 const RESERVED_USERNAMES = new Set(['admin','administrator','support','help','mycloudhub','root','system','api','login','register','settings','profile','drives','vault','null','undefined']);
-export const normalizeUsername = (v: unknown) => typeof v === 'string' ? v.trim().replace(/^@+/, '') : '';
+const normalizeUsername = (v: unknown) => typeof v === 'string' ? v.trim().replace(/^@+/, '') : '';
 const usernameLower = (v: unknown) => normalizeUsername(v).toLowerCase();
 const validUsername = (v: string) => /^[A-Za-z0-9][A-Za-z0-9._]{2,29}$/.test(v) && !v.endsWith('.') && !v.includes('..') && !RESERVED_USERNAMES.has(v.toLowerCase());
 const USERNAME_FORMAT_ERROR = 'Username must be 3-30 characters: letters, numbers, dots or underscores, starting with a letter or number.';

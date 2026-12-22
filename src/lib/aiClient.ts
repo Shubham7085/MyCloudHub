@@ -3,7 +3,7 @@ import { driveThumbUrl } from './fileUtils';
 
 // Downscale to a small JPEG (max 512px) in the browser so only a thumbnail
 // ever leaves the device for AI analysis — never the original photo.
-export async function smallJpegBase64(source: Blob): Promise<string> {
+async function smallJpegBase64(source: Blob): Promise<string> {
   const bmp = await createImageBitmap(source);
   const scale = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
   const w = Math.max(1, Math.round(bmp.width * scale)), h = Math.max(1, Math.round(bmp.height * scale));

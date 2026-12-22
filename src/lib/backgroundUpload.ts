@@ -67,4 +67,3 @@ export function backgroundUploadStop() {
     void UploadForeground.stop().catch(() => {});
   }
 }
-export const backgroundUploadSupported = () => isNative();

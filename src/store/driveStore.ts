@@ -13,7 +13,7 @@ export interface Drive {
   last_sync: string;
 }
 
-export interface DriveHistoryEntry {
+interface DriveHistoryEntry {
   id: string; provider: string; email: string; name: string; avatar_url?: string | null;
   used_space: number; total_space: number; file_count: number | null;
   connected_at: string | null; last_sync: string | null; disconnected_at: string | null;

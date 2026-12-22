@@ -21,7 +21,7 @@ export interface SmartFile {
 
 export type SmartCategoryKey = 'images' | 'videos' | 'documents' | 'audio' | 'large' | 'duplicates';
 
-export const LARGE_FILE_BYTES = 100 * 1024 * 1024;
+const LARGE_FILE_BYTES = 100 * 1024 * 1024;
 
 export interface DriveFilesProgress {
   files: SmartFile[];
@@ -112,7 +112,7 @@ export interface DuplicateGroup {
 // Duplicate = same content (md5Checksum) OR same normalised name + size.
 // Union-find merges both signals so 4 copies never split into 2+2 groups
 // (e.g. "IMG.jpg", "IMG (1).jpg" on different drives).
-export function normalizeName(name: string): string {
+function normalizeName(name: string): string {
   return name.toLowerCase().trim()
     .replace(/\s*\(\d+\)(?=\.[^.]+$|$)/, '')
     .replace(/\s*-\s*copy(?=\.[^.]+$|$)/i, '')

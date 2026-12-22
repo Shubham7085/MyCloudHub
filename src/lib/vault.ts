@@ -8,10 +8,6 @@ export const vaultHeaders = (): Record<string, string> => {
   const t = getVaultToken();
   return t ? { 'x-vault-token': t } : {};
 };
-export const vaultQuery = () => {
-  const t = getVaultToken();
-  return t ? `vt=${encodeURIComponent(t)}` : '';
-};
 
 export async function addToVault(file: any, driveId: string): Promise<{ ok: boolean; error?: string; code?: string }> {
   try {

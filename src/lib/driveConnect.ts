@@ -13,7 +13,7 @@ export interface DriveConnectHandlers {
 }
 
 const IN_APP_RE = /FBAN|FBAV|FB_IAB|Instagram|Line\/|MicroMessenger|Snapchat|TikTok|musical_ly|; wv\)/i;
-export const isInAppBrowser = () => IN_APP_RE.test(navigator.userAgent || '');
+const isInAppBrowser = () => IN_APP_RE.test(navigator.userAgent || '');
 
 const connectUrl = (driveId: string | undefined, mode: 'popup' | 'redirect') =>
   `/api/drives/google/connect?mode=${mode}${driveId ? `&driveId=${encodeURIComponent(driveId)}` : ''}`;

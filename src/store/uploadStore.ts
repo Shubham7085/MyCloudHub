@@ -7,8 +7,7 @@ import { pickUploadDrive, isOverCap } from '../lib/driveCap';
 import { backgroundUploadStart, backgroundUploadUpdate, backgroundUploadStop } from '../lib/backgroundUpload';
 import { RollingSpeedTracker, adaptiveChunkSize, uploadSlotCost, UPLOAD_SLOT_BUDGET, MIN_CHUNK } from '../lib/uploadSpeed';
 
-export const MAX_UPLOAD_FILES = 1000;
-export const UPLOAD_CONCURRENCY = 8; // max files at once (weighted slots, see uploadSpeed.ts)
+const MAX_UPLOAD_FILES = 1000;
 
 export interface UploadTask {
   id: string;

@@ -14,7 +14,7 @@ export const cookieOptions = (maxAge?: number) => ({
   ...(maxAge ? { maxAge } : {}),
 });
 
-export function allowedOrigins(): string[] {
+function allowedOrigins(): string[] {
   const list = [APP_URL, ...(process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)];
   if (process.env.NODE_ENV !== 'production') list.push('http://localhost:3000', 'http://localhost:5173', 'capacitor://localhost', 'http://localhost');
   return [...new Set(list.map(o => o.replace(/\/$/, '')))];

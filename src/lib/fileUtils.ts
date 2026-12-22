@@ -36,7 +36,7 @@ export const getFileIcon = (mimeType: string) => {
 };
 
 // "1 file" / "2 files" — never "1 files".
-export const plural = (n: number, singular: string, pluralForm?: string) =>
+const plural = (n: number, singular: string, pluralForm?: string) =>
   n === 1 ? singular : (pluralForm || `${singular}s`);
 export const countLabel = (n: number, singular: string, pluralForm?: string) =>
   `${n.toLocaleString('en-IN')} ${plural(n, singular, pluralForm)}`;

@@ -34,12 +34,6 @@ export async function verifySession(req: Request): Promise<{ id: string; user: a
   } catch { return null; }
 }
 
-export const authenticateToken = async (req: AuthRequest, _res: Response, next: NextFunction) => {
-  const s = await verifySession(req);
-  req.user = s ? { id: s.id, email: s.user.email, name: s.user.name } : undefined;
-  next();
-};
-
 export const requireAuth = async (req: AuthRequest, res: Response, next: NextFunction) => {
   const s = await verifySession(req);
   if (!s) return res.status(401).json({ error: 'Unauthorized' });
