@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { toast, confirmDialog } from '../store/toastStore';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Image as ImageIcon, Video, FileText, Music, FileUp, Copy, Trash2, HardDrive, Inbox, MoreVertical } from 'lucide-react';
+import { Image as ImageIcon, Video, FileText, Music, FileUp, Copy, Trash2, HardDrive, Inbox, MoreVertical, LayoutGrid, List as ListIcon } from 'lucide-react';
+import { usePrefsStore } from '../store/prefsStore';
 import { FileFilterBar } from '../components/dashboard/FileFilterBar';
 import { applyFileFilters, defaultFilters, FileFilterState } from '../lib/fileFilters';
 import { DuplicateGroups } from '../components/dashboard/DuplicateGroups';
@@ -38,6 +39,8 @@ export function CategoryView() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [filters, setFilters] = useState<FileFilterState>(defaultFilters);
   const [visible, setVisible] = useState(60);
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>(() => usePrefsStore.getState().viewMode);
+  const changeView = (v: 'list' | 'grid') => { setViewMode(v); usePrefsStore.getState().setPrefs({ viewMode: v }); };
   useEffect(() => { setVisible(60); }, [category, filters]);
 
   const load = useCallback(async () => {
@@ -159,7 +162,15 @@ export function CategoryView() {
         </div>
       </div>
 
-      <FileFilterBar value={filters} onChange={setFilters} drives={driveOptions} />
+      <div className="flex items-start gap-2">
+        <FileFilterBar value={filters} onChange={setFilters} drives={driveOptions} />
+        {category !== 'duplicates' && (
+          <div className="ml-auto flex glass rounded-full p-1 shrink-0" role="group" aria-label="View mode">
+            <button type="button" aria-label="List view" aria-pressed={viewMode === 'list'} onClick={() => changeView('list')} className={`tap44 w-9 h-9 rounded-full flex items-center justify-center ${viewMode === 'list' ? 'bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow' : 'text-muted-foreground'}`}><ListIcon className="w-4 h-4" /></button>
+            <button type="button" aria-label="Grid view" aria-pressed={viewMode === 'grid'} onClick={() => changeView('grid')} className={`tap44 w-9 h-9 rounded-full flex items-center justify-center ${viewMode === 'grid' ? 'bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow' : 'text-muted-foreground'}`}><LayoutGrid className="w-4 h-4" /></button>
+          </div>
+        )}
+      </div>
       {partial && !loading && (
         <div className="glass rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
           <p className="text-sm font-medium text-amber-700 dark:text-amber-300">Some files could not be loaded. Showing the files we found.</p>
@@ -190,12 +201,39 @@ export function CategoryView() {
       ) : category === 'duplicates' ? (
         <DuplicateGroups groups={dupGroups} onDeleted={(keys) => setAllFiles(prev => prev.filter(f => !keys.has(`${f.driveId}-${f.id}`)))} />
       ) : (
+        viewMode === 'grid' ? (
+          <div>
+            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
+              {files.slice(0, visible).map(file => (
+                <div key={`${file.driveId}-${file.id}`} onClick={() => handleFileClick(file)}
+                  className="press-dip relative glass rounded-[1.25rem] overflow-hidden cursor-pointer select-none min-w-0">
+                  <div className="aspect-square bg-muted/30 flex items-center justify-center overflow-hidden">
+                    {(file.mimeType.includes('image') || file.mimeType.includes('video')) ? (
+                      <img src={driveThumbUrl(file.driveId, file.id, 400) || file.thumbnailLink} referrerPolicy="no-referrer" loading="lazy" onError={(e:any)=>{e.currentTarget.style.display='none';}} alt="" className="w-full h-full object-cover" />
+                    ) : getFileIcon(file.mimeType)}
+                  </div>
+                  <button type="button" aria-label={`Actions for ${file.name}`} title="File actions"
+                    onClick={(e) => { e.stopPropagation(); setActionFile(file); }}
+                    className="absolute top-1 right-1 w-9 h-9 rounded-full flex items-center justify-center text-white bg-black/35 backdrop-blur-sm active:scale-90 transition-transform">
+                    <MoreVertical className="w-4 h-4" />
+                  </button>
+                  <div className="p-2">
+                    <p className="text-xs font-bold leading-snug break-all line-clamp-2" title={file.name}>{file.name}</p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{formatSize(file.size)} · {formatDate(file.modifiedTime)}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {visible < files.length && <button className="w-full py-4 text-sm font-semibold text-primary" onClick={() => setVisible(v => v + 60)}>Show more ({files.length - visible} remaining)</button>}
+          </div>
+        ) : (
         <div className="glass rounded-[1.75rem] overflow-hidden shadow-sm">
           <div className="divide-y divide-border/50">
             {files.slice(0, visible).map(f => renderRow(f, false))}
           </div>
           {visible < files.length && <button className="w-full py-4 text-sm font-semibold text-primary" onClick={() => setVisible(v => v + 60)}>Show more ({files.length - visible} remaining)</button>}
         </div>
+        )
       )}
 
       <FileActionModal isOpen={!!actionFile} onClose={() => setActionFile(null)} file={actionFile} driveId={actionFile?.driveId || ''}
