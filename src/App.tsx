@@ -8,6 +8,7 @@ import { MainLayout } from './components/layout/MainLayout';
 import { AuthLayout } from './components/layout/AuthLayout';
 import { ProtectedRoute } from './components/layout/ProtectedRoute';
 import { InstallPrompt } from './components/InstallPrompt';
+import { ShareInbox } from './components/ShareInbox';
 // After a deploy, an old tab may request a chunk that no longer exists,
 // which used to blank the page. Reload once to fetch the new version.
 const lazyPage = <T,>(load: () => Promise<{ default: T }>) => lazy(async () => {
@@ -103,6 +104,7 @@ function AppContent() {
       </Routes>
       </Suspense></ErrorBoundary>
       <UploadManager />
+      <ShareInbox />
     <InstallPrompt /></BrowserRouter>
   );
 }
