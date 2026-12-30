@@ -24,20 +24,25 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   
-  /* Premium 5-rule type scale: only 13 / 16 / 20 / 28 px */
-  --text-xs: 0.8125rem;   --text-xs--line-height: 1.125rem;
-  --text-sm: 1rem;        --text-sm--line-height: 1.5rem;
-  --text-base: 1rem;      --text-base--line-height: 1.5rem;
-  --text-lg: 1rem;        --text-lg--line-height: 1.5rem;
-  --text-xl: 1.25rem;     --text-xl--line-height: 1.75rem;
-  --text-2xl: 1.25rem;    --text-2xl--line-height: 1.75rem;
-  --text-3xl: 1.75rem;    --text-3xl--line-height: 2.25rem;
-  --text-4xl: 1.75rem;    --text-4xl--line-height: 2.25rem;
-  --text-5xl: 1.75rem;    --text-5xl--line-height: 2.25rem;
+  /* Compact premium scale (Shubham 2026-12-30: everything ~50% smaller).
+     Root font-size is 14px (see base), so these rem values render as
+     11 / 13 / 16 / 22 px. Spacing unit 0.19rem renders ~2.66px vs the
+     default 4px, shrinking padding/gaps/icons/tiles to ~2/3 while the
+     44px invisible tap targets (.tap44) stay untouched. */
+  --spacing: 0.19rem;
+  --text-xs: 0.786rem;    --text-xs--line-height: 1.07rem;
+  --text-sm: 0.929rem;    --text-sm--line-height: 1.36rem;
+  --text-base: 0.929rem;  --text-base--line-height: 1.36rem;
+  --text-lg: 0.929rem;    --text-lg--line-height: 1.36rem;
+  --text-xl: 1.143rem;    --text-xl--line-height: 1.57rem;
+  --text-2xl: 1.143rem;   --text-2xl--line-height: 1.57rem;
+  --text-3xl: 1.571rem;   --text-3xl--line-height: 1.93rem;
+  --text-4xl: 1.571rem;   --text-4xl--line-height: 1.93rem;
+  --text-5xl: 1.571rem;   --text-5xl--line-height: 1.93rem;
 
-  --radius-xl: 1rem;
-  --radius-2xl: 1.25rem;
-  --radius-3xl: 1.5rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 0.9rem;
+  --radius-3xl: 1.05rem;
   
   --shadow-glass: 0 4px 30px rgba(0, 0, 0, 0.1);
   --shadow-glass-dark: 0 4px 30px rgba(0, 0, 0, 0.5);
@@ -89,6 +94,15 @@
     --destructive-foreground: #ffffff;
   }
   
+  html {
+    /* Compact scale: 14px root shrinks every rem-based size (arbitrary
+       radii, max-widths, logo) to 87.5% on top of the tighter spacing
+       unit and type scale above. */
+    font-size: 14px;
+  }
+  /* Keep form fields at 16px so iOS Safari does not auto-zoom on focus,
+     even though body text is now 13px. */
+  input, textarea, select { font-size: 16px; }
   html, body {
     background-color: var(--background);
     color: var(--foreground);
