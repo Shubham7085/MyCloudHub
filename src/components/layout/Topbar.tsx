@@ -35,7 +35,7 @@ export function Topbar({ setSidebarOpen }: TopbarProps) {
 
   return (
     <>
-      <header className="h-16 glass-strong !border-x-0 !border-t-0 flex items-center justify-between px-3 lg:px-8 gap-1 z-10 sticky top-0">
+      <header className="mch-topbar flex items-center justify-between gap-1 z-10 sticky top-0">
         <div className="flex items-center gap-2 flex-1 min-w-0">
           <Button
             variant="ghost"
@@ -46,7 +46,7 @@ export function Topbar({ setSidebarOpen }: TopbarProps) {
             <Menu className="w-5 h-5" />
           </Button>
           
-          <Link to="/" className="flex md:hidden items-center" aria-label="MyCloudHub home">
+          <Link to="/" className="mch-topbar-logo flex md:hidden items-center" aria-label="MyCloudHub home">
             <Logo size="sm" />
           </Link>
           <div className="hidden md:block max-w-md w-full" onClick={() => setSearchOpen(true)}>
@@ -110,13 +110,13 @@ export function Topbar({ setSidebarOpen }: TopbarProps) {
             {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
           </Button>
           
-          <div className="ml-2 pl-2 border-l border-border flex items-center gap-3">
+          <div className="mch-topbar-profile flex items-center">
             <Link to="/profile">
               <Avatar
                 fallback={user?.name?.charAt(0) || 'U'}
                 src={user?.avatar || undefined}
                 alt={user?.name || 'Profile'}
-                className="w-8 h-8 cursor-pointer ring-2 ring-transparent hover:ring-primary transition-all"
+                className="mch-topbar-avatar cursor-pointer ring-2 ring-transparent hover:ring-primary transition-all"
               />
             </Link>
           </div>

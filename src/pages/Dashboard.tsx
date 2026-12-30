@@ -32,7 +32,7 @@ export function Dashboard() {
   const { user } = useAuthStore();
   const { drives, fetchDrives, isLoading: drivesLoading } = useDriveStore();
   const { tasks } = useUploadStore();
-  const firstName = user?.name?.split(' ')[0] || 'User';
+  const firstName = user?.name?.trim().split(/\s+/)[0] || '';
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const navigate = useNavigate();
@@ -175,7 +175,7 @@ export function Dashboard() {
       {/* Hero — premium: greeting, big storage number, one primary action */}
       <section className="space-y-4">
         <div>
-          <motion.h1 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-3xl font-extrabold tracking-tight text-foreground">{greeting}</motion.h1>
+          <motion.h1 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-3xl font-extrabold tracking-tight text-foreground">{greeting}{firstName ? <>, <span className="bg-gradient-to-r from-blue-500 via-indigo-500 to-fuchsia-500 bg-clip-text text-transparent">{firstName}</span></> : null}</motion.h1>
           <p className="text-base text-muted-foreground mt-1 font-medium">{drives.length > 0 ? 'All your drives, in one place.' : 'Connect a drive to get started.'}</p>
           {drives.length > 0 && (
             <p className="mt-2 text-xs font-semibold text-muted-foreground">{countLabel(totalFiles, 'file')} · {countLabel(drives.length, 'drive')}{latestLabel ? ` · Updated ${latestLabel}` : ''} · Your files are safe and synced.</p>

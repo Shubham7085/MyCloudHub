@@ -176,6 +176,49 @@
   @media (prefers-reduced-transparency: reduce) {
     .glass, .glass-strong { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--card-bg); }
   }
+
+  /* Topbar restored to pre-premium look (Shubham 2026-12-30): old
+     glass-strong values, old proportions (60px bar, 28px logo mark,
+     17px wordmark, 20px icons in 40px buttons, 32px avatar) instead
+     of the compact scale. Everything below the bar stays compact
+     premium. Explicit px so the compact spacing/type scale and 14px
+     root do not shrink it again. */
+  .mch-topbar {
+    height: 60px; padding: 0 14px;
+    background: linear-gradient(145deg, rgba(255,255,255,.86), rgba(255,255,255,.58));
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    backdrop-filter: blur(22px) saturate(170%);
+    border-bottom: 1px solid rgba(255,255,255,.7);
+    box-shadow: 0 14px 40px rgba(79,70,229,.18), inset 0 1px 0 rgba(255,255,255,.9);
+  }
+  .dark .mch-topbar {
+    background: linear-gradient(145deg, rgba(38,40,58,.78), rgba(18,18,28,.62));
+    border-bottom-color: rgba(255,255,255,.16);
+    box-shadow: 0 14px 40px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.2);
+  }
+  @media (min-width: 1024px) { .mch-topbar { padding: 0 32px; } }
+  .mch-topbar > div > button,
+  .mch-topbar > div > div > button {
+    width: 40px; height: 40px; padding: 8px; border-radius: 12px; flex-shrink: 0;
+  }
+  .mch-topbar > div > button svg,
+  .mch-topbar > div > div > button svg { width: 20px; height: 20px; }
+  .mch-topbar .text-muted-foreground { color: #525e85; }
+  .dark .mch-topbar .text-muted-foreground { color: #b8b8c0; }
+  .mch-topbar-logo { margin-left: 2px; }
+  .mch-topbar-logo img { height: 28px; width: 28px; }
+  .mch-topbar-logo > span > span { gap: 8px; }
+  .mch-topbar-logo > span > span > span { font-size: 17px; }
+  .mch-topbar-profile {
+    margin-left: 8px; padding-left: 10px;
+    border-left: 1px solid #e3e8f8;
+  }
+  .dark .mch-topbar-profile { border-left-color: #27272a; }
+  .mch-topbar-avatar { width: 32px; height: 32px; }
+  @media (prefers-reduced-transparency: reduce) {
+    .mch-topbar { -webkit-backdrop-filter: none; backdrop-filter: none; background: #ffffff; }
+    .dark .mch-topbar { background: #09090b; }
+  }
 }
 
 /* Phone: hide the ugly right-edge scrollbar, keep touch scrolling.
