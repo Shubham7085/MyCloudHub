@@ -63,7 +63,7 @@ export function MainLayout() {
         
         {/* Mobile bottom navigation — mockup layout, center + uploads */}
         <input ref={fabFileInputRef} type="file" multiple className="hidden" onChange={handleFabFilesSelected} />
-        <nav className="md:hidden fixed bottom-3 inset-x-3 z-30 glass-strong rounded-[2rem] pb-[env(safe-area-inset-bottom)]">
+        <nav className="md:hidden fixed bottom-4 inset-x-4 z-30 glass-strong float-nav rounded-[2rem] pb-[env(safe-area-inset-bottom)]">
           <div className="grid grid-cols-5 items-end px-2 pt-2 pb-1.5">
             {[
               { icon: Home, label: 'Home', path: '/' },
