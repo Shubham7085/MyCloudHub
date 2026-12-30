@@ -139,27 +139,27 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
             {!isRenaming && !isDeleting && (
               <>
                 {onPreview && (
-                  <Button variant="outline" className="justify-start w-full min-h-12 text-[15px]" onClick={() => { onClose(); onPreview(); }}>
+                  <Button variant="outline" className="justify-start w-full min-h-12 text-base" onClick={() => { onClose(); onPreview(); }}>
                     <Eye className="w-4 h-4 mr-2" /> Preview
                   </Button>
                 )}
                 <Button 
                   variant="outline" 
-                  className="justify-start w-full min-h-12 text-[15px]"
+                  className="justify-start w-full min-h-12 text-base"
                   onClick={() => void downloadWithNotification(`/api/drives/${driveId}/files/${file.id}/download`, file.name, Number(file.size) || undefined)}
                 >
                   <Download className="w-4 h-4 mr-2" /> Download
                 </Button>
                 <Button 
                   variant="outline" 
-                  className="justify-start w-full min-h-12 text-[15px]"
+                  className="justify-start w-full min-h-12 text-base"
                   onClick={handleCopyLink}
                 >
                   {copied ? <Check className="w-4 h-4 mr-2 text-green-500" /> : <LinkIcon className="w-4 h-4 mr-2" />}
                   {copied ? 'Link Copied!' : 'Copy Link'}
                 </Button>
                 {file.mimeType?.includes('folder') && (
-                  <Button variant="outline" className="justify-start w-full min-h-12 text-[15px]" onClick={() => void downloadWithNotification(`/api/drives/${driveId}/folders/${file.id}/zip`, `${file.name}.zip`)}>
+                  <Button variant="outline" className="justify-start w-full min-h-12 text-base" onClick={() => void downloadWithNotification(`/api/drives/${driveId}/folders/${file.id}/zip`, `${file.name}.zip`)}>
                     <Archive className="w-4 h-4 mr-2" /> Folder ZIP download
                   </Button>
                 )}
@@ -179,7 +179,7 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                 {!inTrash && (
                 <Button
                   variant="outline"
-                  className="justify-start w-full min-h-12 text-[15px]"
+                  className="justify-start w-full min-h-12 text-base"
                   onClick={() => {
                     setNewName(file.name);
                     setIsRenaming(true);
@@ -220,18 +220,18 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
                   </div>
                 )}
                 {!inTrash && (
-                  <Button variant="outline" className="justify-start w-full min-h-12 text-[15px]" disabled={busy} onClick={doVault}>
+                  <Button variant="outline" className="justify-start w-full min-h-12 text-base" disabled={busy} onClick={doVault}>
                     <Lock className="w-4 h-4 mr-2" /> Move to Private Vault
                   </Button>
                 )}
                 {inTrash && onRestore && (
-                  <Button variant="outline" className="justify-start w-full min-h-12 text-[15px]" disabled={busy} onClick={async () => { setBusy(true); await onRestore(file.id); setBusy(false); onClose(); }}>
+                  <Button variant="outline" className="justify-start w-full min-h-12 text-base" disabled={busy} onClick={async () => { setBusy(true); await onRestore(file.id); setBusy(false); onClose(); }}>
                     <RotateCcw className="w-4 h-4 mr-2" /> Restore
                   </Button>
                 )}
                 <Button
                   variant="destructive"
-                  className="justify-start w-full min-h-12 text-[15px]"
+                  className="justify-start w-full min-h-12 text-base"
                   onClick={() => setIsDeleting(true)}
                 >
                   <Trash2 className="w-4 h-4 mr-2" /> {inTrash ? 'Delete permanently' : 'Move to trash'}

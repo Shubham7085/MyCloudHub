@@ -76,7 +76,7 @@ export function Topbar({ setSidebarOpen }: TopbarProps) {
               onClick={() => { setBellOpen(o => !o); if (!bellOpen) setTimeout(() => useNotificationStore.getState().markAllRead(), 600); }}
               className="text-muted-foreground relative">
               <Bell className="w-5 h-5" />
-              {unread > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-0.5 rounded-full bg-red-500 text-white text-[11px] font-bold flex items-center justify-center">{unread > 9 ? '9+' : unread}</span>}
+              {unread > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-0.5 rounded-full bg-red-500 text-white text-xs font-bold flex items-center justify-center">{unread > 9 ? '9+' : unread}</span>}
             </Button>
             {bellOpen && <>
               <div className="fixed inset-0 z-40" onClick={() => setBellOpen(false)} />

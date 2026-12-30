@@ -103,10 +103,10 @@ export function ShareInbox() {
 
   return (
     <div className="fixed inset-0 z-[130] bg-black/45 backdrop-blur-sm flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Upload shared files">
-      <div className="w-full max-w-md rounded-3xl bg-white/90 dark:bg-neutral-900/90 backdrop-blur-xl border border-white/50 dark:border-white/10 shadow-2xl p-5 max-h-[85vh] flex flex-col">
+      <div className="w-full max-w-md rounded-[2rem] glass-strong p-6 max-h-[85vh] flex flex-col">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-foreground">Upload shared files?</h2>
+            <h2 className="text-xl font-bold tracking-tight text-foreground">Upload shared files?</h2>
             <p className="text-sm text-muted-foreground mt-1">
               {isAuthenticated
                 ? `${files.length} file${files.length === 1 ? '' : 's'} (${fmtBytes(totalSize)}) will be uploaded to your drive with the most free space.`
@@ -120,7 +120,7 @@ export function ShareInbox() {
 
         <ul className="mt-4 space-y-2 overflow-y-auto custom-scrollbar">
           {files.slice(0, 20).map((f, i) => (
-            <li key={i} className="flex items-center gap-3 rounded-2xl bg-muted/60 px-3 py-2.5">
+            <li key={i} className="flex items-center gap-3 rounded-2xl glass px-4 py-3">
               <FileIcon className="w-5 h-5 shrink-0 text-primary" />
               <span className="flex-1 min-w-0 truncate text-sm text-foreground">{f.name}</span>
               <span className="shrink-0 text-xs text-muted-foreground">{fmtBytes(f.size)}</span>

@@ -33,6 +33,8 @@ export function Dashboard() {
   const { drives, fetchDrives, isLoading: drivesLoading } = useDriveStore();
   const { tasks } = useUploadStore();
   const firstName = user?.name?.split(' ')[0] || 'User';
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [recentFiles, setRecentFiles] = useState<DriveFile[]>(cachedDashboardFiles);
@@ -127,12 +129,12 @@ export function Dashboard() {
     const byCat = (c: StorageCategory) => stat(files.filter(f => getStorageCategory(f.mimeType) === c));
     const dupFiles = findDuplicateGroups(recentFiles as any).flatMap(g => g.files) as DriveFile[];
     return [
-      { key: 'images', label: 'Photos', icon: ImageIcon, grad: 'from-rose-400 to-pink-500', ...byCat('images'), onClick: () => handleCategoryClick('images') },
-      { key: 'videos', label: 'Videos', icon: Video, grad: 'from-violet-400 to-purple-600', ...byCat('videos'), onClick: () => handleCategoryClick('videos') },
-      { key: 'documents', label: 'Documents', icon: FileText, grad: 'from-sky-400 to-blue-600', ...byCat('documents'), onClick: () => handleCategoryClick('documents') },
-      { key: 'audio', label: 'Audio', icon: Music, grad: 'from-emerald-400 to-teal-500', ...byCat('audio'), onClick: () => handleCategoryClick('audio') },
-      { key: 'large', label: 'Large Files', icon: FileUp, grad: 'from-amber-400 to-orange-500', ...stat(filterByCategory(recentFiles as any, 'large') as DriveFile[]), onClick: () => handleCategoryClick('large') },
-      { key: 'dup', label: 'Duplicates', icon: Copy, grad: 'from-indigo-400 to-violet-500', ...stat(dupFiles), badge: dupFiles.length, onClick: () => handleCategoryClick('duplicates') },
+      { key: 'images', label: 'Photos', icon: ImageIcon, grad: 'from-sky-400 to-blue-500', chip: 'bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300', ...byCat('images'), onClick: () => handleCategoryClick('images') },
+      { key: 'videos', label: 'Videos', icon: Video, grad: 'from-violet-400 to-purple-600', chip: 'bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300', ...byCat('videos'), onClick: () => handleCategoryClick('videos') },
+      { key: 'documents', label: 'Documents', icon: FileText, grad: 'from-emerald-400 to-teal-500', chip: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300', ...byCat('documents'), onClick: () => handleCategoryClick('documents') },
+      { key: 'audio', label: 'Audio', icon: Music, grad: 'from-amber-400 to-orange-500', chip: 'bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300', ...byCat('audio'), onClick: () => handleCategoryClick('audio') },
+      { key: 'large', label: 'Large Files', icon: FileUp, grad: 'from-rose-400 to-pink-500', chip: 'bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300', ...stat(filterByCategory(recentFiles as any, 'large') as DriveFile[]), onClick: () => handleCategoryClick('large') },
+      { key: 'dup', label: 'Duplicates', icon: Copy, grad: 'from-indigo-400 to-violet-500', chip: 'bg-indigo-100 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300', ...stat(dupFiles), badge: dupFiles.length, onClick: () => handleCategoryClick('duplicates') },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recentFiles, drives]);
@@ -161,59 +163,52 @@ export function Dashboard() {
     return (<div className="space-y-7 max-w-7xl mx-auto pb-4" aria-busy="true" aria-label="Loading your files">
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,11.25rem)] gap-3"><div className="space-y-2"><Skeleton className="h-4 w-24" /><Skeleton className="h-8 w-36" /><Skeleton className="h-4 w-44" /></div><Skeleton className="h-24 rounded-[1.5rem]" /></div>
       <Skeleton className="h-11 w-72 rounded-full" />
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">{[0,1,2,3,4,5].map(i=><Skeleton key={i} className="h-24 rounded-[1.4rem]" />)}</div>
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">{[0,1,2,3,4,5].map(i=><Skeleton key={i} className="h-24 rounded-[1.4rem]" />)}</div>
       <Skeleton className="h-48 rounded-[1.75rem]" /><Skeleton className="h-64 rounded-[1.75rem]" />
     </div>);
   }
 
   return (
-    <div className="space-y-7 max-w-7xl mx-auto pb-4 overflow-x-hidden">
+    <div className="space-y-8 max-w-7xl mx-auto pb-4 overflow-x-hidden">
       <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFilesSelected} />
 
-      {/* Hero — Design 1: large ring top center */}
-      <section className="relative">
-        <div className="absolute -top-10 right-0 w-72 h-72 bg-gradient-to-br from-blue-300/40 to-violet-300/40 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative grid grid-cols-[minmax(0,1fr)_minmax(0,11.25rem)] sm:grid-cols-[minmax(0,1fr)_minmax(0,13.5rem)] items-start gap-2 sm:gap-3 w-full max-w-full">
-          <div className="min-w-0 max-w-full overflow-hidden">
-            <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-sm text-muted-foreground font-medium">Welcome <span className="align-middle">👋</span></motion.p>
-            <motion.h1 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="text-[22px] leading-tight sm:text-4xl font-extrabold tracking-tight text-foreground break-words">{firstName}</motion.h1>
-            <p className="text-xs sm:text-sm text-muted-foreground mt-1 font-medium">{drives.length > 0 ? 'Your files are safe and synced.' : 'Connect a drive to get started.'}</p>
-            {drives.length > 0 && (
-              <p className="mt-2 inline-flex max-w-full items-center gap-1.5 glass rounded-full px-3 py-1.5 text-xs font-bold text-foreground/85 whitespace-nowrap overflow-hidden text-ellipsis">
-                {countLabel(totalFiles, 'file')} · {countLabel(drives.length, 'drive')}{latestLabel ? <span className="hidden min-[420px]:inline"> · Updated {latestLabel}</span> : null}
-              </p>
-            )}
-          </div>
-          <button onClick={() => navigate('/analytics')} className="flex items-center gap-2 glass-strong rounded-[1.5rem] px-2.5 py-2.5 text-left w-full min-w-0 max-w-full overflow-hidden active:scale-[0.98] transition-transform" aria-label="Storage details">
-            <span className="relative w-10 h-10 sm:w-12 sm:h-12 shrink-0">
-              <svg viewBox="0 0 200 200" className="w-full h-full -rotate-90"><defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#2563eb" /><stop offset="100%" stopColor="#7c3aed" /></linearGradient></defs><circle cx="100" cy="100" r={R} fill="none" strokeWidth="22" className="stroke-muted" /><circle cx="100" cy="100" r={R} fill="none" stroke="url(#ringGrad)" strokeWidth="22" strokeLinecap="round" strokeDasharray={CIRC} strokeDashoffset={CIRC - (CIRC * Math.max(usedPct, totalUsed > 0 ? 2 : 0)) / 100} /></svg>
-              <span className="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-foreground">{usedPct < 1 && usedPct > 0 ? usedPct.toFixed(2) : usedPct.toFixed(0)}%</span>
-            </span>
-            <span className="min-w-0 flex-1 overflow-hidden">
-              <span className="block text-[13px] sm:text-[15px] font-extrabold text-foreground leading-tight">{formatSize(totalUsed)} <span className="text-muted-foreground font-semibold">of {formatSize(totalCapacity)}</span></span>
-              <span className="block text-xs sm:text-[13px] text-blue-600 font-bold mt-0.5 leading-snug">{formatSize(Math.max(0, totalCapacity - totalUsed))} free</span>
-              <span className="mt-1 flex flex-wrap gap-x-1.5 gap-y-0.5 max-w-full">{breakdown.map(b => <span key={b.label} className="flex items-center gap-1 text-[11px] leading-tight text-muted-foreground font-medium"><span className={`w-1.5 h-1.5 shrink-0 rounded-full ${b.dot}`} />{formatSize(b.size)} {b.label}</span>)}</span>
-            </span>
-          </button>
-          <div className="flex flex-wrap gap-2.5 w-full col-span-2">
-            <Button onClick={handleUploadClick} className="gap-2 rounded-full px-5 h-11 shadow-lg shadow-indigo-500/25 bg-gradient-to-r from-blue-600 to-violet-600 hover:opacity-95 text-white border-0"><Upload className="w-4 h-4" /> Upload</Button>
-            <Button variant="secondary" onClick={handleNewFolder} className="gap-2 rounded-full px-4 h-11 glass shadow-sm"><FolderPlus className="w-4 h-4 text-blue-600" /> New Folder</Button>
-            <Button variant="outline" onClick={handleConnectDrive} className="gap-2 rounded-full px-4 h-11 glass shadow-sm"><Plus className="w-4 h-4" /> Connect Drive</Button>
-            <Button variant="outline" onClick={() => navigate('/profile#auto-backup')} className="gap-2 rounded-full px-4 h-11 glass shadow-sm"><Camera className="w-4 h-4 text-blue-600" /> Auto Backup {backup.enabled ? '· On' : ''}</Button>
-          </div>
+      {/* Hero — premium: greeting, big storage number, one primary action */}
+      <section className="space-y-4">
+        <div>
+          <motion.h1 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-3xl font-extrabold tracking-tight text-foreground">{greeting}</motion.h1>
+          <p className="text-base text-muted-foreground mt-1 font-medium">{drives.length > 0 ? 'All your drives, in one place.' : 'Connect a drive to get started.'}</p>
+          {drives.length > 0 && (
+            <p className="mt-2 text-xs font-semibold text-muted-foreground">{countLabel(totalFiles, 'file')} · {countLabel(drives.length, 'drive')}{latestLabel ? ` · Updated ${latestLabel}` : ''} · Your files are safe and synced.</p>
+          )}
         </div>
 
-      </section>
+        <button onClick={() => navigate('/analytics')} className="w-full text-left glass rounded-[2rem] p-6 active:scale-[0.99] transition-transform" aria-label="Storage details">
+          <span className="block text-xs font-bold tracking-[0.18em] text-muted-foreground">TOTAL STORAGE</span>
+          <span className="mt-2 block text-3xl font-extrabold tracking-tight text-foreground">{formatSize(totalUsed)} <span className="text-base font-semibold text-muted-foreground">of {formatSize(totalCapacity)} used</span></span>
+          <span className="mt-1 block text-base text-muted-foreground font-medium">{formatSize(Math.max(0, totalCapacity - totalUsed))} free across {countLabel(drives.length, 'connected drive')}</span>
+          <span className="mt-4 block h-2 rounded-full bg-muted overflow-hidden"><span className="block h-full rounded-full bg-gradient-to-r from-sky-400 via-indigo-500 to-violet-500 transition-all duration-700" style={{ width: `${Math.max(usedPct, totalUsed > 0 ? 2 : 0)}%` }} /></span>
+          <span className="mt-4 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center rounded-full bg-indigo-500/10 dark:bg-indigo-400/15 px-4 py-2 text-xs font-bold text-indigo-700 dark:text-indigo-200">{usedPct < 1 && usedPct > 0 ? usedPct.toFixed(2) : usedPct.toFixed(0)}% full</span>
+            <span className="text-xs font-semibold text-muted-foreground">Connected Drives ›</span>
+          </span>
+          <span className="mt-3 flex flex-wrap gap-x-4 gap-y-1">{breakdown.map(b => <span key={b.label} className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium"><span className={`w-2 h-2 shrink-0 rounded-full ${b.dot}`} />{formatSize(b.size)} {b.label}</span>)}</span>
+        </button>
 
-      {/* Auto backup — quick access from home */}
-      <button onClick={() => navigate('/profile#auto-backup')} className="w-full glass rounded-[1.5rem] p-4 flex items-center gap-3.5 text-left active:scale-[0.99] transition-transform" aria-label="Auto photo backup settings">
-        <span className="w-11 h-11 shrink-0 rounded-2xl bg-gradient-to-br from-blue-600 to-violet-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/25"><Camera className="w-5 h-5" /></span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-extrabold text-foreground">Auto photo backup {backup.enabled ? <span className="text-emerald-600">· On</span> : <span className="text-muted-foreground">· Off</span>}</span>
-          <span className="block text-xs text-muted-foreground font-medium mt-0.5 truncate">{backup.enabled ? `${backup.backedCount} backed up${backup.folderName ? ` from ${backup.folderName}` : ''} — runs while the app is open` : 'Back up new photos to Drive automatically while the app is open'}</span>
-        </span>
-        <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
-      </button>
+        <div className="grid grid-cols-2 gap-4">
+          <button onClick={handleUploadClick} className="rounded-[2rem] bg-gradient-to-br from-indigo-600 to-violet-600 text-white p-6 text-left shadow-xl shadow-indigo-500/30 active:scale-[0.98] transition-transform">
+            <span className="flex items-center gap-2 text-base sm:text-xl font-extrabold whitespace-nowrap"><Plus className="w-6 h-6" /> Upload</span>
+            <span className="mt-1 block text-xs font-medium text-white/85">Photos, videos, files</span>
+          </button>
+          <button onClick={() => navigate('/profile#auto-backup')} className="rounded-[2rem] glass p-6 text-left active:scale-[0.98] transition-transform" aria-label="Auto photo backup settings">
+            <span className="block text-base sm:text-xl font-extrabold text-foreground whitespace-nowrap">Auto Backup{backup.enabled ? <span className="text-emerald-600 dark:text-emerald-400"> · On</span> : ''}</span>
+            <span className="mt-1 block text-xs font-medium text-muted-foreground">Phone photos</span>
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={handleNewFolder} className="gap-2 rounded-full px-4 h-11"><FolderPlus className="w-4 h-4 text-indigo-600 dark:text-indigo-300" /> New Folder</Button>
+          <Button variant="outline" onClick={handleConnectDrive} className="gap-2 rounded-full px-4 h-11"><Plus className="w-4 h-4" /> Connect Drive</Button>
+        </div>
+      </section>
 
       {/* Smart Categories */}
       <section>
@@ -221,25 +216,20 @@ export function Dashboard() {
           <h2 className="text-xl font-extrabold tracking-tight text-foreground">Smart Categories</h2>
           <button onClick={() => navigate('/files')} className="text-sm font-semibold text-blue-600 flex items-center gap-1">See all <ArrowUpRight className="w-3.5 h-3.5" /></button>
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
           {categories.map((c, i) => (
             <motion.button key={c.key} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05, type: 'spring', stiffness: 300, damping: 26 }} onClick={c.onClick}
-              className="relative text-left glass rounded-[1.4rem] p-3 sm:p-4 hover:-translate-y-0.5 active:scale-[0.97] transition-all group">
-              <div className="flex items-center gap-2.5">
-                <div className={`relative w-9 h-9 sm:w-12 sm:h-12 shrink-0 rounded-2xl bg-gradient-to-br ${c.grad} shadow-md shadow-black/10 flex items-center justify-center text-white group-hover:scale-105 transition-transform`}>
-                  <c.icon className="w-6 h-6" strokeWidth={1.9} />
-                  {!!c.badge && <span className="absolute -top-1.5 -right-1.5 bg-orange-500 text-white text-xs font-bold rounded-full min-w-6 h-6 px-1 flex items-center justify-center shadow">{c.badge}</span>}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] sm:text-sm font-extrabold text-foreground leading-tight break-words">{c.label}</p>
-                  <p className="text-xs text-muted-foreground font-medium mt-0.5">{countLabel(c.count, 'file')} · {formatSize(c.size)}</p>
-                </div>
-                <ChevronRight className="w-3.5 h-4 text-muted-foreground shrink-0 hidden min-[400px]:block" />
+              className="relative text-left glass rounded-[2rem] p-4 sm:p-6 hover:-translate-y-0.5 active:scale-[0.97] transition-all group">
+              <div className={`relative w-12 h-12 shrink-0 rounded-2xl ${c.chip} flex items-center justify-center group-hover:scale-105 transition-transform`}>
+                <c.icon className="w-6 h-6" strokeWidth={1.9} />
+                {!!c.badge && <span className="absolute -top-2 -right-2 bg-orange-500 text-white text-xs font-bold rounded-full min-w-6 h-6 px-1 flex items-center justify-center shadow">{c.badge}</span>}
               </div>
-              <div className="mt-3.5 h-1.5 rounded-full bg-muted overflow-hidden">
+              <p className="mt-4 text-base font-extrabold text-foreground leading-tight break-words">{c.label}</p>
+              <p className="text-xs text-muted-foreground font-medium mt-1">{countLabel(c.count, 'file')} · {formatSize(c.size)}</p>
+              <div className="mt-4 h-1.5 rounded-full bg-muted overflow-hidden">
                 <div className={`h-full rounded-full bg-gradient-to-r ${c.grad} transition-all duration-700`} style={{ width: `${sharePct(c.size)}%` }} />
               </div>
-              <p className="mt-1.5 text-xs font-semibold text-muted-foreground">{categorizedTotal > 0 ? `${sharePct(c.size) >= 1 ? Math.round(sharePct(c.size)) : sharePct(c.size).toFixed(1)}% of categorized size` : 'No categorized files yet'}</p>
+              <p className="mt-2 text-xs font-semibold text-muted-foreground">{categorizedTotal > 0 ? `${sharePct(c.size) >= 1 ? Math.round(sharePct(c.size)) : sharePct(c.size).toFixed(1)}% of categorized size` : 'No categorized files yet'}</p>
             </motion.button>
           ))}
         </div>

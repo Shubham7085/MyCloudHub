@@ -167,11 +167,11 @@ export function UploadManager() {
         ) : (
           <span className="text-center leading-none">
             <span className="block text-sm font-extrabold text-foreground">{pct}%</span>
-            {visible.length > 1 && <span className="block text-[11px] font-bold text-muted-foreground mt-0.5">{completed.length}/{visible.length}</span>}
+            {visible.length > 1 && <span className="block text-xs font-bold text-muted-foreground mt-0.5">{completed.length}/{visible.length}</span>}
           </span>
         )}
         {visible.length > 1 && !allDone && (
-          <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-gradient-to-br from-blue-600 to-violet-600 text-white text-[11px] font-bold flex items-center justify-center shadow">{visible.length}</span>
+          <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-gradient-to-br from-blue-600 to-violet-600 text-white text-xs font-bold flex items-center justify-center shadow">{visible.length}</span>
         )}
       </motion.button>
       {current && !expanded && active.length > 0 && (

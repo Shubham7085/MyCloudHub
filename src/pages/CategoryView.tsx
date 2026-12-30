@@ -219,7 +219,7 @@ export function CategoryView() {
                   </button>
                   <div className="p-2">
                     <p className="text-xs font-bold leading-snug break-all line-clamp-2" title={file.name}>{file.name}</p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{formatSize(file.size)} · {formatDate(file.modifiedTime)}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5 truncate">{formatSize(file.size)} · {formatDate(file.modifiedTime)}</p>
                   </div>
                 </div>
               ))}

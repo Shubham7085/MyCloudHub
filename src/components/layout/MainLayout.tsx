@@ -38,7 +38,7 @@ export function MainLayout() {
   };
 
   return (
-    <div className="relative flex h-screen overflow-hidden bg-[#eef1ff] dark:bg-black">
+    <div className="relative flex h-screen overflow-hidden">
       <div aria-hidden className="pointer-events-none absolute -top-32 -left-24 w-96 h-96 rounded-full bg-blue-400/30 dark:bg-blue-600/20 blur-3xl" />
       <div aria-hidden className="pointer-events-none absolute top-1/3 -right-32 w-[26rem] h-[26rem] rounded-full bg-violet-400/30 dark:bg-violet-600/20 blur-3xl" />
       <div aria-hidden className="pointer-events-none absolute -bottom-40 left-1/3 w-96 h-96 rounded-full bg-pink-300/25 dark:bg-fuchsia-600/10 blur-3xl" />
@@ -47,7 +47,7 @@ export function MainLayout() {
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden relative">
         <Topbar setSidebarOpen={setSidebarOpen} />
         
-        <main className="flex-1 overflow-y-auto p-4 pb-28 md:p-6 lg:p-8 custom-scrollbar">
+        <main className="flex-1 overflow-y-auto px-4 pt-4 pb-32 md:p-8 custom-scrollbar">
           {/* No wait-mode: the new page enters immediately on tap instead
               of waiting for the old page to fade out first. */}
           <motion.div
@@ -69,7 +69,7 @@ export function MainLayout() {
               { icon: Home, label: 'Home', path: '/' },
               { icon: Folder, label: 'Files', path: '/files' },
             ].map(item => (
-              <NavLink key={item.path} to={item.path} className={({ isActive }) => `mi-nav flex flex-col items-center gap-0.5 py-1 text-xs font-semibold ${isActive ? 'mi-active text-blue-600' : 'text-muted-foreground'}`}>
+              <NavLink key={item.path} to={item.path} className={({ isActive }) => `mi-nav flex flex-col items-center gap-0.5 py-1 text-xs font-semibold ${isActive ? 'mi-active text-indigo-600 dark:text-indigo-300' : 'text-muted-foreground'}`}>
                 <item.icon className="w-6 h-6" />{item.label}<span className="mi-dot" />
               </NavLink>
             ))}
@@ -84,7 +84,7 @@ export function MainLayout() {
               { icon: BarChart3, label: 'Analytics', path: '/analytics' },
               { icon: User, label: 'Profile', path: '/profile' },
             ].map(item => (
-              <NavLink key={item.path} to={item.path} className={({ isActive }) => `mi-nav flex flex-col items-center gap-0.5 py-1 text-xs font-semibold ${isActive ? 'mi-active text-blue-600' : 'text-muted-foreground'}`}>
+              <NavLink key={item.path} to={item.path} className={({ isActive }) => `mi-nav flex flex-col items-center gap-0.5 py-1 text-xs font-semibold ${isActive ? 'mi-active text-indigo-600 dark:text-indigo-300' : 'text-muted-foreground'}`}>
                 <item.icon className="w-6 h-6" />{item.label}<span className="mi-dot" />
               </NavLink>
             ))}
