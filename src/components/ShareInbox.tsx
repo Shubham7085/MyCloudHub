@@ -102,7 +102,7 @@ export function ShareInbox() {
   };
 
   return (
-    <div className="fixed inset-0 z-[130] bg-black/45 backdrop-blur-sm flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Upload shared files">
+    <div data-mi-sheet className="fixed inset-0 z-[130] bg-black/45 backdrop-blur-sm flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Upload shared files">
       <div className="w-full max-w-md rounded-[2rem] glass-strong p-6 max-h-[85vh] flex flex-col">
         <div className="flex items-start justify-between gap-3">
           <div>

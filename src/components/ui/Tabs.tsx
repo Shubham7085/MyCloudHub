@@ -31,7 +31,7 @@ export function Tabs({ tabs, activeTab, onChange, className }: TabsProps) {
             <motion.div
               layoutId="active-tab"
               className="absolute inset-0 rounded-lg bg-background shadow-sm"
-              transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
+              transition={{ type: "spring", bounce: 0.18, duration: 0.3 }}
             />
           )}
           <span className="relative z-10">{tab.label}</span>

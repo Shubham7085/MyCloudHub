@@ -20,6 +20,16 @@ export function MainLayout() {
     fetchDrives();
   }, [fetchDrives]);
 
+  // Stack recede: when a sheet/modal ([data-mi-sheet]) is open, the page
+  // behind scales to 0.92 and dims, iOS-style.
+  useEffect(() => {
+    const sync = () => document.body.classList.toggle('mi-sheet-open', !!document.querySelector('[data-mi-sheet]'));
+    const obs = new MutationObserver(sync);
+    obs.observe(document.body, { childList: true, subtree: true });
+    sync();
+    return () => { obs.disconnect(); document.body.classList.remove('mi-sheet-open'); };
+  }, []);
+
   const handleFabClick = () => {
     if (drives.length === 0) {
       navigate('/drives');
@@ -47,7 +57,7 @@ export function MainLayout() {
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden relative">
         <Topbar setSidebarOpen={setSidebarOpen} />
         
-        <main className="flex-1 overflow-y-auto px-4 pt-4 pb-32 md:p-8 custom-scrollbar">
+        <main className="mi-recede flex-1 overflow-y-auto px-4 pt-4 pb-32 md:p-8 custom-scrollbar">
           {/* No wait-mode: the new page enters immediately on tap instead
               of waiting for the old page to fade out first. */}
           <motion.div
@@ -69,8 +79,11 @@ export function MainLayout() {
               { icon: Home, label: 'Home', path: '/' },
               { icon: Folder, label: 'Files', path: '/files' },
             ].map(item => (
-              <NavLink key={item.path} to={item.path} className={({ isActive }) => `mi-nav flex flex-col items-center gap-0.5 py-1 text-xs font-semibold ${isActive ? 'mi-active text-indigo-600 dark:text-indigo-300' : 'text-muted-foreground'}`}>
-                <item.icon className="w-6 h-6" />{item.label}<span className="mi-dot" />
+              <NavLink key={item.path} to={item.path} className={({ isActive }) => `mi-nav relative flex flex-col items-center gap-0.5 py-1 text-xs font-semibold ${isActive ? 'mi-active text-indigo-600 dark:text-indigo-300' : 'text-muted-foreground'}`}>
+                {({ isActive }) => (<>
+                  {isActive && <motion.span layoutId="mi-nav-pill" className="mi-nav-pill" transition={{ type: 'spring', bounce: 0.18, duration: 0.3 }} />}
+                  <item.icon className="relative w-6 h-6" /><span className="relative">{item.label}</span><span className="mi-dot relative" />
+                </>)}
               </NavLink>
             ))}
             <div className="flex flex-col items-center">
@@ -84,8 +97,11 @@ export function MainLayout() {
               { icon: BarChart3, label: 'Analytics', path: '/analytics' },
               { icon: User, label: 'Profile', path: '/profile' },
             ].map(item => (
-              <NavLink key={item.path} to={item.path} className={({ isActive }) => `mi-nav flex flex-col items-center gap-0.5 py-1 text-xs font-semibold ${isActive ? 'mi-active text-indigo-600 dark:text-indigo-300' : 'text-muted-foreground'}`}>
-                <item.icon className="w-6 h-6" />{item.label}<span className="mi-dot" />
+              <NavLink key={item.path} to={item.path} className={({ isActive }) => `mi-nav relative flex flex-col items-center gap-0.5 py-1 text-xs font-semibold ${isActive ? 'mi-active text-indigo-600 dark:text-indigo-300' : 'text-muted-foreground'}`}>
+                {({ isActive }) => (<>
+                  {isActive && <motion.span layoutId="mi-nav-pill" className="mi-nav-pill" transition={{ type: 'spring', bounce: 0.18, duration: 0.3 }} />}
+                  <item.icon className="relative w-6 h-6" /><span className="relative">{item.label}</span><span className="mi-dot relative" />
+                </>)}
               </NavLink>
             ))}
           </div>

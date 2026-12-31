@@ -6,6 +6,7 @@ import { FilePreviewModal, PreviewableFile } from '../components/dashboard/FileP
 import { FileActionModal } from '../components/dashboard/FileActionModal';
 import { Button } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
+import { RollingNumber } from '../components/ui/RollingNumber';
 import { Upload, Plus, FolderPlus, ArrowUpRight, Inbox, Folder, DownloadCloud, Image as ImageIcon, Video, FileText, Music, FileUp, Copy, ChevronRight } from 'lucide-react';
 import { Tabs } from '../components/ui/Tabs';
 import { motion } from 'motion/react';
@@ -169,7 +170,7 @@ export function Dashboard() {
   }
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto pb-4 overflow-x-hidden">
+    <div className="mi-handoff space-y-8 max-w-7xl mx-auto pb-4 overflow-x-hidden">
       <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFilesSelected} />
 
       {/* Hero — premium: greeting, big storage number, one primary action */}
@@ -184,7 +185,7 @@ export function Dashboard() {
 
         <button onClick={() => navigate('/analytics')} className="w-full text-left glass rounded-[2rem] p-6 active:scale-[0.99] transition-transform" aria-label="Storage details">
           <span className="block text-xs font-bold tracking-[0.18em] text-muted-foreground">TOTAL STORAGE</span>
-          <span className="mt-2 block text-3xl font-extrabold tracking-tight text-foreground">{formatSize(totalUsed)} <span className="text-base font-semibold text-muted-foreground">of {formatSize(totalCapacity)} used</span></span>
+          <span className="mt-2 block text-3xl font-extrabold tracking-tight text-foreground"><RollingNumber value={formatSize(totalUsed)} /> <span className="text-base font-semibold text-muted-foreground">of {formatSize(totalCapacity)} used</span></span>
           <span className="mt-1 block text-base text-muted-foreground font-medium">{formatSize(Math.max(0, totalCapacity - totalUsed))} free across {countLabel(drives.length, 'connected drive')}</span>
           <span className="mt-4 block h-2 rounded-full bg-muted overflow-hidden"><span className="block h-full rounded-full bg-gradient-to-r from-sky-400 via-indigo-500 to-violet-500 transition-all duration-700" style={{ width: `${Math.max(usedPct, totalUsed > 0 ? 2 : 0)}%` }} /></span>
           <span className="mt-4 flex items-center justify-between gap-2">

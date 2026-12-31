@@ -111,7 +111,7 @@ export function FileActionModal({ isOpen, onClose, file, driveId, onRename, onDe
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-background/80 backdrop-blur-sm" onClick={onClose}>
+      <div data-mi-sheet className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-background/80 backdrop-blur-sm" onClick={onClose}>
         <motion.div
           initial={{ y: '100%' }}
           animate={{ y: 0 }}

@@ -14,7 +14,7 @@ export function FileFilterBar({value,onChange,drives=[]}:{value:FileFilterState;
       {chips.map(c=>(<button key={c.key} onClick={()=>clearChip(c.key)} className="tap44 px-3 h-9 rounded-full text-xs font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 flex items-center gap-1 capitalize">{c.label}<X className="w-3 h-3"/></button>))}
       {chips.length>0&&<button onClick={()=>onChange(defaultFilters)} className="tap44 px-2 py-2 text-xs font-bold text-destructive">Clear all</button>}
     </div>
-    {open&&(<div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center">
+    {open&&(<div data-mi-sheet className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center">
       <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={()=>setOpen(false)}/>
       <div className="relative w-full sm:max-w-lg max-h-[86vh] overflow-y-auto glass-strong rounded-t-[1.75rem] sm:rounded-[1.75rem] p-5 space-y-5 pb-8">
         <div className="flex items-center justify-between"><h3 className="font-extrabold text-lg">Filter & Sort</h3><button aria-label="Close filters" onClick={()=>setOpen(false)} className="tap44 w-10 h-10 rounded-full glass flex items-center justify-center"><X className="w-4 h-4"/></button></div>

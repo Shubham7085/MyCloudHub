@@ -2,7 +2,7 @@
    NEVER caches /api/, auth, Drive files, thumbnails or streams.
    Shared files wait in a separate cache until the user confirms the
    upload inside the app (see src/components/ShareInbox.tsx). */
-const CACHE = 'mycloudhub-shell-v8';
+const CACHE = 'mycloudhub-shell-v9';
 const SHARE_CACHE = 'mycloudhub-share-inbox';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.png', '/logo-icon.png', '/icons/icon-192.png', '/icons/icon-512.png'];
 
@@ -60,7 +60,7 @@ self.addEventListener('fetch', (e) => {
   // Network-only: API, auth, uploads/downloads/streams/thumbnails, non-GET, cross-origin
   if (e.request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
   if (e.request.mode === 'navigate') {
-    e.respondWith(fetch(e.request).then((r) => {
+    e.respondWith(fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }).then((r) => {
       const copy = r.clone();
       caches.open(CACHE).then((c) => c.put('/index.html', copy));
       return r;

@@ -91,7 +91,7 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
   return (<>
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[100] flex items-start justify-center pt-20 px-4 bg-background/80 backdrop-blur-sm">
+        <div data-mi-sheet className="fixed inset-0 z-[100] flex items-start justify-center pt-20 px-4 bg-background/80 backdrop-blur-sm">
           <div className="absolute inset-0" onClick={onClose} />
           
           <motion.div 
