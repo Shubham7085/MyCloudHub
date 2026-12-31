@@ -17,6 +17,13 @@ const lazyPage = <T,>(load: () => Promise<{ default: T }>) => lazy(async () => {
     const KEY = 'mch-chunk-reload';
     if (!sessionStorage.getItem(KEY)) {
       sessionStorage.setItem(KEY, '1');
+      // Clear the stale app-shell cache first, or the reload can serve
+      // the same old index.html pointing at the deleted chunk again.
+      // The share-inbox cache is kept so shared files are not lost.
+      try {
+        const keys = await caches.keys();
+        await Promise.all(keys.filter(k => k.startsWith('mycloudhub-shell')).map(k => caches.delete(k)));
+      } catch { /* reload anyway */ }
       window.location.reload();
       return new Promise<{ default: T }>(() => {});
     }

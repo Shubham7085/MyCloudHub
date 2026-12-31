@@ -30,9 +30,16 @@ if ('serviceWorker' in navigator && !Capacitor.isNativePlatform()) {
   // cached shell (reported 2026-12-30: site/app not opening on phone).
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
+  navigator.serviceWorker.addEventListener('controllerchange', async () => {
     if (!hadController || reloading) return;
     reloading = true;
+    // Never reload under an active upload: wait until the queue drains.
+    try {
+      const { useUploadStore } = await import('./store/uploadStore');
+      while (useUploadStore.getState().tasks.some(t => t.status === 'uploading' || t.status === 'pending')) {
+        await new Promise(r => setTimeout(r, 5000));
+      }
+    } catch { /* reload anyway */ }
     window.location.reload();
   });
   window.addEventListener('load', () => {

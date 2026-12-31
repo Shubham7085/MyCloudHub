@@ -2,7 +2,7 @@
    NEVER caches /api/, auth, Drive files, thumbnails or streams.
    Shared files wait in a separate cache until the user confirms the
    upload inside the app (see src/components/ShareInbox.tsx). */
-const CACHE = 'mycloudhub-shell-v9';
+const CACHE = 'mycloudhub-shell-v10';
 const SHARE_CACHE = 'mycloudhub-share-inbox';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.png', '/logo-icon.png', '/icons/icon-192.png', '/icons/icon-512.png'];
 
